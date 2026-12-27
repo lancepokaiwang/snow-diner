@@ -2,7 +2,7 @@
   "name": "snow-diner",
   "version": "1.0.0",
   "private": true,
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
