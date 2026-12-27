@@ -24,7 +24,7 @@ pip install -r requirements.txt
 playwright install chromium
 npm test                         # 全部測試，在沒有 GPU 的雲端環境約 10 分鐘
 python tests/run_all.py cards    # 只跑檔名含 cards 的測試（要先 build）
-npm run test:unit                # 雲端連線物件，不開瀏覽器，1 秒內
+npm run test:unit                # 雲端連線物件、卡片／目標／成就規則，不開瀏覽器，1 秒內；發布前會自動跑
 cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 ```
 
@@ -191,7 +191,8 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 ### D. 可改善的程式品質
 
-- 測試缺少斷言，可先從成就、卡片、同步三項補起。
+- 成就、卡片、同步已有斷言（`tests/rules.test.mjs`、`tests/link.test.mjs`）。瀏覽器測試中其餘 11 支仍多半只印數值，改動時用 `_env.py` 的 `check(名稱, 得到, 應為)` 補上。
+- **已有的卡幾乎抽不到更高稀有度**：`roll()` 給已有的卡排序加 0.35，卡池有 50 張以上時，實測 9 萬張抽卡出現 0 次。要不要調整屬於平衡決定，尚未修改。
 - 變數名稱偏短，`update()` 很長。重構請一次一小段，每段都跑測試與模擬。
 
 ## 9. 使用者偏好

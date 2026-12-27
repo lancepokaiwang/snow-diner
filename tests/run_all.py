@@ -1,5 +1,5 @@
 """依序跑 test_*.py。判定失敗的條件：程式中斷，或最後一行的 JS 錯誤清單不是 []。
-其餘輸出是給人看的數值，沒有寫成斷言，改動相關功能時請自己看一下。
+用 check() 印的數值會自動比對；其餘用 print 印的是給人看的，改動相關功能時請自己看一下。
 用法：python3 tests/run_all.py [關鍵字]"""
 import os, pathlib, subprocess, sys, time
 here = pathlib.Path(__file__).resolve().parent
