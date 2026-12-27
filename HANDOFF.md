@@ -179,6 +179,8 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 網址是 https://lancepokaiwang.github.io/snow-diner/ ，推送到 `main` 後由 `.github/workflows/pages.yml` 建置並發布 `dist/`。換網址時，要一起改 `build.mjs` 的 `SITE`。
 
+雲端同步尚未部署，公開版的 `CLOUD_API` 是空字串，玩家用存檔碼換裝置。
+
 ### C. 還沒驗證過的項目
 
 - 真實 iPhone／Android 的操作手感、效能、安全區域與音訊。
