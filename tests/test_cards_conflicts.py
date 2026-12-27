@@ -1,4 +1,4 @@
-from _env import GAME, GAME_PATH, THREE, SHOTS
+from _env import GAME, GAME_PATH, THREE, SHOTS, check
 import re
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
@@ -15,13 +15,13 @@ with sync_playwright() as p:
     print('相剋/相配',D("(()=>{S.run.cards=['early','x17'];return [relation(CARD.last),relation(CARD.x18),relation(CARD.combo)]})()"))
     print('卡片升級',D("(()=>{S.run.cards=['x01','solo','loan','wage'];S.run.rar={x01:3,solo:3,loan:1,wage:1};return [1,2,3,4,5].map(L=>{S.run.clv={x01:L,solo:L,wage:L};return [cardV('x01'),cardV('solo'),cardV('wage')]})})()"),D("canUp(CARD.loan)"))
     # 緊急處理
-    D("S.run.clv={};S.run.day=3;S.run.ev=['jam','seal','storm'];S.run.t=60;S.run.target=1e9;S.run.heat=.1;S.money=900;brk={k:'pot',p:inZone,v:0};seals[0].on=true;seals[0].flee=false;seals[0].g.visible=true;seals[0].g.position.set(1,0,4.7);__game.pause(false);1");pg.wait_for_timeout(500);pg.screenshot(path=SHOTS+'w1.png');m=D('S.money');pg.keyboard.press('e');pg.wait_for_timeout(200);print('緊急處理',m,D('[S.money,brk,seals[0].flee,S.run.heat>.9]'))
+    D("S.run.clv={};S.run.day=3;S.run.ev=['jam','seal','storm'];S.run.t=60;S.run.target=1e9;S.run.heat=.1;S.money=900;brk={k:'pot',p:inZone,v:0};seals[0].on=true;seals[0].flee=false;seals[0].g.visible=true;seals[0].g.position.set(1,0,4.7);__game.pause(false);1");pg.wait_for_timeout(500);pg.screenshot(path=SHOTS+'w1.png');m=D('S.money');pg.keyboard.press('e');pg.wait_for_timeout(200);check('緊急處理前金額',m,900);check('緊急處理',D('[S.money,brk,seals[0].flee,S.run.heat>.9]'),[810,None,True,True])
     # 商店卡片頁
-    D("S.run.cards=['early','last','x01','loan'];S.run.rar={early:2,last:3,x01:0,loan:1};S.money=9000;1");pg.click('#shopBtn');pg.locator('#shopTabs button').nth(2).click();pg.locator('.dev button').first.click();pg.wait_for_timeout(200);pg.screenshot(path=SHOTS+'w2.png');print('升級後',D('[S.money,S.run.clv]'));pg.locator('#shop [data-close]').click()
+    D("S.run.cards=['early','last','x01','loan'];S.run.rar={early:2,last:3,x01:0,loan:1};S.money=9000;1");pg.click('#shopBtn');pg.locator('#shopTabs button').nth(2).click();pg.locator('.dev button').first.click();pg.wait_for_timeout(200);pg.screenshot(path=SHOTS+'w2.png');check('升級後',D('[S.money,S.run.clv]'),[8490,{'early':2}]);pg.locator('#shop [data-close]').click()
     # 抽卡 + 消災
-    D("S.run.phase='cards';S.run.day=4;S.run.picks=1;S.run.next=['storm'];S.run.seen=false;S.run.offer=[{id:'x62',r:0},{id:'x17',r:1},{id:'last',r:3}];S.run.cards=['early','x18'];S.run.rar={early:1,x18:1};S.money=5000;showCards();1");pg.wait_for_function("__game.dev('S.run.seen')");pg.wait_for_timeout(300);pg.screenshot(path=SHOTS+'w3.png');pg.locator('#dlg button',has_text='花錢消災').click();pg.wait_for_timeout(300);print('消災',D('[S.money,S.run.next]'),pg.inner_text('.fore').replace('\n',' | '));
-    D("S.run.next=['boss'];S.run.day=6;showCards();1");pg.locator('#dlg button',has_text='獵魚隊').click();pg.wait_for_timeout(200);pg.locator('.draw').first.click();pg.wait_for_timeout(1500);print('魚王體力',D('[S.run.bossHp,S.run.bossMax,S.run.day]'))
-    print('存檔含卡片等級',D("(()=>{S.run.clv={x18:3};save();return bundle().run.run.clv})()"))
+    D("S.run.phase='cards';S.run.day=4;S.run.picks=1;S.run.next=['storm'];S.run.seen=false;S.run.offer=[{id:'x62',r:0},{id:'x17',r:1},{id:'last',r:3}];S.run.cards=['early','x18'];S.run.rar={early:1,x18:1};S.money=5000;showCards();1");pg.wait_for_function("__game.dev('S.run.seen')");pg.wait_for_timeout(300);pg.screenshot(path=SHOTS+'w3.png');pg.locator('#dlg button',has_text='花錢消災').click();pg.wait_for_timeout(300);check('消災',D('[S.money,S.run.next]'),[4050,[]]);print(pg.inner_text('.fore').replace('\n',' | '));
+    D("S.run.next=['boss'];S.run.day=6;showCards();1");pg.locator('#dlg button',has_text='獵魚隊').click();pg.wait_for_timeout(200);pg.locator('.draw').first.click();pg.wait_for_timeout(1500);check('魚王體力',D('[S.run.bossHp,S.run.bossMax,S.run.day]'),[300,500,7])
+    check('存檔含卡片等級',D("(()=>{S.run.clv={x18:3};save();return bundle().run.run.clv})()"),{'x18':3})
     pg.click('#menuBtn');pg.click('#home');pg.click('#tLang')
     print('漏翻',D("(()=>{const m=[];for(const c of CARDS){for(const t of [c.n,cardDesc(c,2)])if(han.test(tr(t)))m.push(t+'=>'+tr(t))}return m})()"))
     print(D("[CARD.x62,CARD.x04,CARD.x75].map(c=>tr(cardDesc(c,0)))"));pg.click('#tBook');pg.wait_for_timeout(300);pg.screenshot(path=SHOTS+'w4.png');print(e)

@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "format": "prettier --write \"src/js/*.js\" src/style.css build.mjs",
-    "test:unit": "node --test --test-concurrency=1 tests/link.test.mjs",
+    "test:unit": "node --test --test-concurrency=1 tests/link.test.mjs tests/rules.test.mjs",
     "test": "node build.mjs && python tests/run_all.py",
     "sim": "node build.mjs && python tools/sim/run.py",
     "serve": "node build.mjs && npx --yes serve dist"
