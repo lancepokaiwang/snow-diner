@@ -78,9 +78,6 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) save();
-});
 let last = performance.now(),
   paused = false;
 /* 跟不上 60fps 時自動降低解析度，避免操作延遲 */

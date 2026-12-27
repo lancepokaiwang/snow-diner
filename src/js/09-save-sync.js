@@ -9,7 +9,13 @@ let CL = null,
   pushing = false,
   pushT = 0,
   lastPush = 0,
-  told = 0;
+  told = 0,
+  cloudLink = null, // 自架同步的連線物件；Claude 平台或無法使用時是 null
+  known = false, // 是否成功下載過，用來分辨「雲端是空的」與「還不知道」
+  again = false, // 上傳途中又遇到上傳時機
+  retryN = 0,
+  retryT = 0;
+const RETRY = [30, 120, 600];
 const saveCL = () => {
   try {
     localStorage.setItem(CK, JSON.stringify(CL));
@@ -134,7 +140,17 @@ function touch(play) {
     CL.dirty = true;
     saveCL();
   }
-  queuePush();
+  if (!cdoc?.lazy) queuePush();
+}
+/* 自架同步只在重要節點上傳：打烊、一局結束、回標題、離開頁面 */
+function flushCloud() {
+  if (!cdoc?.lazy || !CL.dirty) return;
+  if (pushing) again = true;
+  else queuePush(0);
+}
+function retryCloud(fn) {
+  clearTimeout(retryT);
+  retryT = setTimeout(fn, cdoc?.lazy ? RETRY[Math.min(retryN++, RETRY.length - 1)] * 1000 : 30000);
 }
 function setCloud(q) {
   cState = q;
@@ -151,6 +167,7 @@ function showCloud() {
       err: '雲端同步：暫時失敗，稍後會重試',
       conflict: '雲端同步：兩邊進度不同，回標題選擇',
       old: '雲端同步：請重新整理以更新遊戲',
+      none: '雲端同步：尚未開始',
     }[cState],
   );
   txt($('cloudT'), { ok: '☁️ 已同步', busy: '☁️ 同步中…' }[cState] || '');
@@ -165,17 +182,23 @@ function queuePush(ms = 1500) {
     Math.max(ms, 20000 - (Date.now() - lastPush)),
   );
 }
-async function push() {
+async function push(leaving) {
+  if (leaving && pushing) again = true;
   if (!cdoc || pushing || cState === 'old' || !CL.dirty || (cloud && cloud.t !== CL.synced)) return;
   const b = bundle();
   b.t = Math.max(Date.now(), (cloud?.t || 0) + 1);
   pushing = true;
-  const pl = CL.play;
+  const pl = CL.play,
+    lazy = !!cdoc.lazy;
+  let ok = false;
+  again = false;
   CL.dirty = CL.play = false;
   lastPush = Date.now();
   setCloud('busy');
   try {
-    await cdoc.set(b);
+    await (lazy ? cdoc.set(b, { keepalive: !!leaving }) : cdoc.set(b));
+    ok = true;
+    retryN = 0;
     cloud = b;
     CL.synced = b.t;
     CL.sig = sig(b);
@@ -186,10 +209,12 @@ async function push() {
     CL.play = CL.play || pl;
     saveCL();
     setCloud('err');
-    setTimeout(() => queuePush(), 30000);
+    if (!lazy) setTimeout(() => queuePush(), 30000);
+    else if (e.status === 413) toast('存檔太大，無法同步，請改用存檔碼');
+    else if (e.status !== 409 && !e.gone) retryCloud(() => queuePush());
   }
   pushing = false;
-  if (CL.dirty) queuePush();
+  if (CL.dirty && (!lazy || (ok && again))) queuePush();
 }
 /* 把一份存檔寫進本機（只在標題畫面呼叫） */
 function adopt(b) {
@@ -219,14 +244,15 @@ function pull(b) {
   toast('已載入雲端進度');
 }
 function reconcile() {
+  if (pushing && cdoc?.lazy && CL.dirty) again = true;
   if (!cdoc || pushing || cState === 'connect' || cState === 'old') return;
   if (!cloud) {
     if (CL.dirty) queuePush();
-    setCloud('ok');
+    if (!cdoc.lazy || known) setCloud('ok');
     return;
   }
   if (cloud.t === CL.synced) {
-    if (CL.dirty) queuePush();
+    if (CL.dirty && (!cdoc.lazy || onTitle)) queuePush();
     if (cState !== 'err') setCloud('ok');
     return;
   }
@@ -296,11 +322,76 @@ function askSave(mine) {
     ],
   ]);
 }
+function onCloud(q) {
+  if (q.metadata?.fromCache || pushing) return;
+  const raw = q.exists ? q.data() : null;
+  if (raw && raw.v > 1) {
+    setCloud('old');
+    return;
+  }
+  const b = raw ? vet(JSON.parse(JSON.stringify(raw))) : null;
+  if (b && cloud && b.t < cloud.t) return;
+  cloud = b;
+  known = true;
+  retryN = 0;
+  // 這份是自己先前送出、只是沒收到回應的，不算別台的新進度
+  if (b && q.metadata?.mine) {
+    CL.synced = b.t;
+    CL.sig = sig(b);
+    saveCL();
+  }
+  if (cState === 'connect' || cState === 'err') setCloud('ok');
+  reconcile();
+}
+function attachCloud() {
+  cdoc = cloudLink;
+  known = false;
+  retryN = 0;
+  setCloud('connect');
+  cdoc.onSnapshot(onCloud, (e) => {
+    if (e.gone) {
+      detachCloud();
+      toast('雲端存檔已不存在，這台裝置已解除連接');
+      return;
+    }
+    setCloud('err');
+    retryCloud(() => cloudLink.refresh(true));
+  });
+}
+function detachCloud() {
+  clearTimeout(pushT);
+  clearTimeout(retryT);
+  pushT = 0;
+  cdoc = cloud = null;
+  known = again = false;
+  CL.synced = 0;
+  delete CL.sig;
+  CL.dirty = CL.play = hasProg(bundle());
+  saveCL();
+  setCloud('none');
+}
 async function connectCloud() {
   try {
     const use = window.claude?.use;
     if (!use) {
-      setCloud('off');
+      if (!CLOUD_API || location.protocol === 'file:') {
+        setCloud('off');
+        return;
+      }
+      cloudLink = makeCloudLink({
+        api: CLOUD_API,
+        load: () => read(LINK_KEY),
+        store: (v) => {
+          try {
+            v ? localStorage.setItem(LINK_KEY, JSON.stringify(v)) : localStorage.removeItem(LINK_KEY);
+          } catch (e) {}
+        },
+        fetch: (u, o) => fetch(u, o),
+        now: () => Date.now(),
+        defer: (f) => setTimeout(f, 0),
+      });
+      if (cloudLink.linked()) attachCloud();
+      else setCloud('none');
       return;
     }
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
@@ -310,33 +401,24 @@ async function connectCloud() {
       return;
     }
     cdoc = db.doc('data/users/' + id + '/save');
-    cdoc.onSnapshot(
-      (q) => {
-        if (q.metadata?.fromCache || pushing) return;
-        const raw = q.exists ? q.data() : null;
-        if (raw && raw.v > 1) {
-          setCloud('old');
-          return;
-        }
-        const b = raw ? vet(JSON.parse(JSON.stringify(raw))) : null;
-        if (b && cloud && b.t < cloud.t) return;
-        cloud = b;
-        if (cState === 'connect' || cState === 'err') setCloud('ok');
-        reconcile();
-      },
-      () => {
-        setCloud(cState === 'connect' ? 'off' : 'err');
-      },
-    );
+    cdoc.onSnapshot(onCloud, () => {
+      setCloud(cState === 'connect' ? 'off' : 'err');
+    });
   } catch (e) {
     setCloud('off');
   }
 }
+/* 離開頁面時一定要先存檔再上傳，否則傳出去的是舊進度 */
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && CL?.dirty) {
+  if (!document.hidden) {
+    if (cdoc?.lazy) cloudLink.refresh();
+    return;
+  }
+  save();
+  if (CL?.dirty) {
     clearTimeout(pushT);
     pushT = 0;
-    push();
+    push(true);
   }
 });
 /* 存檔碼：JSON → 壓縮 → base64url */
