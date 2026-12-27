@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>雪原食堂</title>
-<meta name="claude:search" content="雪原食堂是一款手機直式的 3D 小遊戲。玩家拖曳角色，在雪地裡架鋸子切大魚、搬肉煮湯、賣給排隊的雪人並擴建營地。有 7 天挑戰（每日目標、達標後加碼、強化卡、隨機事件、魚王、逐級解鎖的難度與店主、無盡營業）與自由經營兩種模式，有標題畫面、設定頁和中英文介面，卡通描邊畫風。類型是街機經營、放置經營，玩法類似常見的手遊廣告小遊戲。">
+<meta name="description" content="網頁版 3D 經營小遊戲：切大魚、煮熱湯，餵飽整片雪原。免安裝，手機與電腦都能玩。">
+<meta name="theme-color" content="#83dcff">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="雪原食堂 Snowfield Diner">
+<meta property="og:description" content="網頁版 3D 經營小遊戲：切大魚、煮熱湯，餵飽整片雪原。">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1645,7 +1652,7 @@ body.title #fxBar {
 <div class="modal" id="ios"><div><b data-zh="iPhone 全螢幕玩法"></b><p data-zh="用 Safari 開啟遊戲網址，點「分享」→「加入主畫面」，再從桌面圖示開啟。"></p><button class="pill" data-close data-zh="知道了"></button></div></div>
 <div class="modal" id="shop"><div><h3 data-zh="升級商店"></h3><div class="seg" id="shopTabs"></div><div id="shopList"></div><button class="pill" data-close data-zh="關閉"></button></div></div>
 <div class="modal" id="win"><div><h2 id="winTitle"></h2><p id="winText"></p><button class="pill" id="again" data-zh="再玩一次"></button> <button class="pill" data-close data-zh="繼續逛"></button></div></div>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="three.min.js"></script>
 <script>
 'use strict';
 /* 設定 */
@@ -8450,37 +8457,39 @@ else if (S.run && S.run.phase === 'cards') showCards();
 else if (S.run && S.run.phase === 'choice') showChoice();
 else if (S.run && S.run.phase === 'over') title();
 connectCloud();
-window.__game = {
-  dev: (c) => eval(c),
-  pick,
-  title,
-  near,
-  woodZone,
-  bossZone,
-  seals,
-  get slam() {
-    return slam;
-  },
-  storm,
-  bossOn,
-  goal,
-  get kingZ() {
-    return kingZ;
-  },
-  scene,
-  camera,
-  renderer,
-  get S() {
-    return S;
-  },
-  hero,
-  pads,
-  update,
-  draw,
-  input,
-  pause: (v) => (paused = v),
-  pos: { pilePos, inZone, pickZone, sellZone, cashPos },
-};
+/* 測試入口，內含 eval。只在直接開啟檔案或本機網址時提供，公開網站上不存在 */
+if (location.protocol === 'file:' || location.hostname === 'localhost')
+  window.__game = {
+    dev: (c) => eval(c),
+    pick,
+    title,
+    near,
+    woodZone,
+    bossZone,
+    seals,
+    get slam() {
+      return slam;
+    },
+    storm,
+    bossOn,
+    goal,
+    get kingZ() {
+      return kingZ;
+    },
+    scene,
+    camera,
+    renderer,
+    get S() {
+      return S;
+    },
+    hero,
+    pads,
+    update,
+    draw,
+    input,
+    pause: (v) => (paused = v),
+    pos: { pilePos, inZone, pickZone, sellZone, cashPos },
+  };
 </script>
 </body>
 </html>

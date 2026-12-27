@@ -138,34 +138,36 @@ else if (S.run && S.run.phase === 'cards') showCards();
 else if (S.run && S.run.phase === 'choice') showChoice();
 else if (S.run && S.run.phase === 'over') title();
 connectCloud();
-window.__game = {
-  dev: (c) => eval(c),
-  pick,
-  title,
-  near,
-  woodZone,
-  bossZone,
-  seals,
-  get slam() {
-    return slam;
-  },
-  storm,
-  bossOn,
-  goal,
-  get kingZ() {
-    return kingZ;
-  },
-  scene,
-  camera,
-  renderer,
-  get S() {
-    return S;
-  },
-  hero,
-  pads,
-  update,
-  draw,
-  input,
-  pause: (v) => (paused = v),
-  pos: { pilePos, inZone, pickZone, sellZone, cashPos },
-};
+/* 測試入口，內含 eval。只在直接開啟檔案或本機網址時提供，公開網站上不存在 */
+if (location.protocol === 'file:' || location.hostname === 'localhost')
+  window.__game = {
+    dev: (c) => eval(c),
+    pick,
+    title,
+    near,
+    woodZone,
+    bossZone,
+    seals,
+    get slam() {
+      return slam;
+    },
+    storm,
+    bossOn,
+    goal,
+    get kingZ() {
+      return kingZ;
+    },
+    scene,
+    camera,
+    renderer,
+    get S() {
+      return S;
+    },
+    hero,
+    pads,
+    update,
+    draw,
+    input,
+    pause: (v) => (paused = v),
+    pos: { pilePos, inZone, pickZone, sellZone, cashPos },
+  };
