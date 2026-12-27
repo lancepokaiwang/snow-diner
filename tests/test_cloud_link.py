@@ -190,6 +190,109 @@ with sync_playwright() as p:
         d.g.locator('#dlg button', has_text='用這台裝置').click(); d.until("cState==='ok'&&!CL.dirty"); assert s.cloud()['data']['run']['money'] == 60
         d.close()
 
+    # ---- 同步視窗 ----
+    def panel(d): d.d("$('syncBtn').onclick();1"); d.rest(100)
+    def shown(d): return [i for i in ('cloudStart', 'pairIn', 'pairGo', 'pairNew', 'pairOut', 'cloudUnlink', 'cloudDelete') if d.g.locator('#' + i).is_visible()]
+    def prog(d): return d.g.evaluate("['snow-diner-v1','snow-diner-run-v2','snow-diner-meta-v1'].map(k=>localStorage.getItem(k))")
+    def join(d, code='abcd-efgh'): panel(d); d.g.fill('#pairIn', code); d.g.click('#pairGo')
+
+    @test
+    def 開始同步():
+        s = Server(); d = Dev(s); d.play(); panel(d); assert shown(d) == ['cloudStart', 'pairIn', 'pairGo'], shown(d)
+        d.d('S.money=888;1'); s.mode = 'hold'; d.g.evaluate("for(let i=0;i<3;i++)document.getElementById('cloudStart').click()"); d.rest(200); s.release()
+        d.until("cState==='ok'"); d.rest(1700)
+        assert s.count('POST') == 1 and s.count('PUT') == 0 and s.cloud()['data']['run']['money'] == 888, s.log
+        assert d.d('CL.dirty') is False and d.modal() == '' and shown(d) == ['pairNew', 'cloudUnlink', 'cloudDelete'], (d.d('CL'), shown(d))
+        assert '存檔碼' in d.g.inner_text('#sync') and '無法救回' in d.g.inner_text('#sync')
+        d.close()
+
+    @test
+    def 開始同步失敗可重試():
+        s = Server(); s.mode = 'drop'; d = Dev(s); d.play(); panel(d); d.g.click('#cloudStart'); d.rest()
+        assert '連線失敗，請稍後再試' in d.g.inner_text('#sync') and d.d('[cState,CL.dirty,CL.play]') == ['none', True, True]
+        s.mode = 'ok'; d.g.click('#cloudStart'); d.until("cState==='ok'"); d.close()
+
+    @test
+    def 新裝置配對():
+        s = Server(); a = linked(s); panel(a); a.g.click('#pairNew'); a.rest(); assert 'ABCD-EFGH' in a.g.inner_text('#pairOut') and '10 分鐘' in a.g.inner_text('#sync')
+        d = Dev(s); join(d); d.until("cState==='ok'&&onTitle"); d.rest(200)
+        assert d.d('read(RKEY).money') == 1234 and '兩邊的進度不同' not in d.modal() and d.g.locator('#sync').is_hidden()
+        a.close(); d.close()
+
+    @test
+    def 兩邊都有進度會詢問並合併解鎖():
+        for side, money in [('用雲端', 1234), ('用這台裝置', 55)]:
+            s = Server(); a = linked(s); s.codes['ABCDEFGH'] = 's1'; s.saves['s1']['data']['meta'].update(lv=5, best=10)
+            d = Dev(s); d.play('META.lv=2;META.best=99;S.money=55;saveMeta()'); join(d); d.until("cState==='conflict'")
+            assert '兩邊的進度不同' in d.modal(); d.g.locator('#dlg button', has_text=side).click(); d.until("cState==='ok'&&!CL.dirty&&!pushing", 6000)
+            assert d.d('[read(RKEY).money,META.lv,META.best]') == [money, 5, 99] and s.cloud()['data']['meta']['lv'] == 5 and s.cloud()['data']['meta']['best'] == 99, (side, d.d('[read(RKEY).money,META.lv,META.best]'))
+            a.close(); d.close()
+
+    @test
+    def 曾清除進度的裝置配對():
+        for local, cloud in [(9e12, 5), (5, 9e12)]:
+            s = Server(); a = linked(s); s.codes['ABCDEFGH'] = 's1'; s.saves['s1']['data']['meta'].update(lv=6, era=cloud, ach={}, col={'combo': 2})
+            d = Dev(s, store={'snow-diner-meta-v1': {'lv': 1, 'best': 0, 'era': local, 'st': {}, 'ach': {}, 'col': {'solo': 1}}})
+            join(d); d.until("cState==='ok'&&onTitle"); d.until('!CL.dirty&&!pushing', 6000)
+            assert d.d('[META.lv,META.col,META.era]') == [6, {'solo': 1, 'combo': 2}, cloud], (local, d.d('[META.lv,META.col,META.era]'))
+            m = s.cloud()['data']['meta']; assert m['lv'] == 6 and m['col'] == {'solo': 1, 'combo': 2} and m['era'] == cloud, m
+            a.close(); d.close()
+
+    @test
+    def 配對失敗不動本機():
+        s = Server(); d = Dev(s); d.play(); join(d, 'zzzz'); d.rest(); assert '配對碼錯誤或已過期' in d.g.inner_text('#sync')
+        old = prog(d)
+        for mode, text in [('drop', '連線失敗，請稍後再試'), (429, '試太多次了，請稍後再試'), (409, '連接的裝置太多，請先解除一台')]:
+            s.mode = mode; d.g.click('#pairGo'); d.rest(); assert text in d.g.inner_text('#sync'), (mode, d.g.inner_text('#sync'))
+        assert prog(d) == old and d.d('cState') == 'none' and d.g.evaluate("localStorage.getItem('snow-diner-link-v1')") is None
+        d.close()
+
+    @test
+    def 遊玩中收到別台進度():
+        s = Server(); d = linked(s); d.play('S.money=70'); d.d('lastPush=0;flushCloud();1'); d.until('!CL.dirty&&!pushing')
+        o = json.loads(json.dumps(s.saves['s1']['data'])); o['t'] += 9; o['run']['money'] = 5; o['run']['run']['day'] = 6; s.saves['s1'] = {'rev': 9, 'data': o}
+        d.d('S.money=71;save();cloudLink.refresh(true);1'); d.until("cState==='conflict'"); assert d.d('[S.money,S.run.day,onTitle]') == [71, 4, False]
+        d.d('title();1'); assert '兩邊的進度不同' in d.modal(); d.close()
+
+    @test
+    def 解除連接():
+        s = Server(); d = linked(s); d.play(); old = prog(d); panel(d); d.g.click('#cloudUnlink'); d.rest(100); d.g.screenshot(path=SHOTS + 'cloudconfirm.png')
+        assert s.count('DELETE', '/device') == 0 and '再按一次確認' in d.g.inner_text('#cloudUnlink'); d.g.click('#cloudUnlink'); d.until("cState==='none'")
+        assert d.g.evaluate("localStorage.getItem('snow-diner-link-v1')") is None and prog(d) == old and s.saves == {} and shown(d)[0] == 'cloudStart'
+        d.close()
+
+    @test
+    def 刪除雲端存檔():
+        s = Server(); a = linked(s); s.codes['ABCDEFGH'] = 's1'; d = Dev(s); join(d); d.until("cState==='ok'&&onTitle"); old = prog(d)
+        panel(a); a.g.click('#cloudDelete'); a.d("closeAll();1"); panel(a); assert a.g.inner_text('#cloudDelete') == '刪除雲端存檔'
+        a.g.click('#cloudDelete'); a.g.click('#cloudDelete'); a.until("cState==='none'"); assert s.saves == {}
+        d.d('cloudLink.refresh(true);1'); d.until("cState==='none'"); assert prog(d) == old and '雲端存檔已不存在' in d.g.inner_text('#toast')
+        a.close(); d.close()
+
+    @test
+    def Claude版隱藏新按鈕():
+        s = Server(); d = Dev(s, init="window.claude={use:async n=>n==='user'?{id:async()=>'u'}:{doc:()=>({set:async()=>{},onSnapshot:f=>f({exists:false})})}}"); panel(d)
+        assert shown(d) == [] and d.d('cState') == 'ok' and s.log == [] and '無法救回' not in d.g.inner_text('#sync'); d.close()
+
+    @test
+    def 畫面與英文():
+        import re
+        for i, (w, h) in enumerate([(390, 844), (1280, 640), (1920, 1080)]):
+            s = Server(); d = linked(s, size=(w, h))
+            for lang in ('zh', 'en'):
+                d.d(f"setLang('{lang}');1")
+                for st in ('on', 'off'):
+                    if st == 'on':
+                        panel(d); d.g.click('#pairNew'); d.rest(200)
+                    else: d.d("detachCloud();$('syncBtn').onclick();1"); d.rest(100)
+                    t = d.g.inner_text('#sync')
+                    if lang == 'en': assert not re.search('[\u4e00-\u9fff]', t), t
+                    box = d.g.locator('#sync > div').evaluate('e=>[e.scrollWidth-e.clientWidth,e.getBoundingClientRect().top,innerHeight-e.getBoundingClientRect().bottom,getComputedStyle(e).overflowY]')
+                    assert box[0] <= 1 and box[1] >= 0 and box[2] >= 0, (w, lang, st, box)
+                    d.g.screenshot(path=SHOTS + f'cloud{i}{lang}{st}.png')
+                d.d('attachCloud();1'); d.until("cState==='ok'||cState==='conflict'"); d.d('closeAll();1')
+            d.close()
+
     # ---- 執行 ----
     for t in tests:
         if ONLY not in t.__name__: continue

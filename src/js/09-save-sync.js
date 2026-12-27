@@ -170,6 +170,7 @@ function showCloud() {
       none: '雲端同步：尚未開始',
     }[cState],
   );
+  renderCloudUI();
   txt($('cloudT'), { ok: '☁️ 已同步', busy: '☁️ 同步中…' }[cState] || '');
 }
 function queuePush(ms = 1500) {
@@ -452,6 +453,7 @@ async function readCode(q) {
 $('syncBtn').onclick = async () => {
   save();
   closeAll();
+  resetCloudUI();
   showCloud();
   $('codeOut').value = '';
   $('codeIn').value = '';
