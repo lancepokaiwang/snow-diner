@@ -111,6 +111,7 @@ function retire() {
   META.best = Math.max(META.best, R.total);
   saveMeta();
   save();
+  flushCloud();
   sfx('win');
   sfx('cheer');
   dialog(`<h2>光榮退休！</h2><p>你在無盡營業撐到第 ${R.day} 天。<br>總營收 $${R.total}，出餐 ${S.served} 份。</p>`, [
@@ -224,6 +225,7 @@ function endDay() {
     R.safe = false;
     if (R.picks > 0) roll();
     save();
+    flushCloud();
     sfx('close');
     showCards();
     return;
@@ -250,6 +252,7 @@ function endDay() {
   }
   saveMeta();
   save();
+  flushCloud();
   const why = !base ? `今日營收 $${R.earned}，差 $${goal() - R.earned} 達標。` : '魚王還在輸送帶上，沒能打倒牠。';
   const b = [
     ['再挑戰一次', 'pill big go', () => setup(ok ? META.lv : R.lv, R.kit)],

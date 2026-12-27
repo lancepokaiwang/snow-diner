@@ -12,7 +12,7 @@
 
 ## 2. 開始開發
 
-需要 Node.js 18 以上；測試另外需要 Python 3。
+需要 Node.js 18 以上；測試另外需要 Python 3，同步伺服器與它的測試需要 Node.js 22.19 以上。
 
 ```bash
 npm install
@@ -22,12 +22,14 @@ npm run serve                    # 起本機伺服器，方便用手機連線測
 pip install -r requirements.txt
 playwright install chromium
 npm test                         # 全部測試，在沒有 GPU 的雲端環境約 10 分鐘
-python3 tests/run_all.py cards   # 只跑檔名含 cards 的測試（要先 build）
+python tests/run_all.py cards    # 只跑檔名含 cards 的測試（要先 build）
+npm run test:unit                # 雲端連線物件，不開瀏覽器，1 秒內
+cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 ```
 
-Windows 的 Python 指令若是 `python`，把 `package.json` 裡的 `python3` 改掉。
+`package.json` 用的是 Windows 的 `python`，macOS／Linux 請改成 `python3`。
 
-第一次請先 `git init` 並提交，專案目前沒有版本紀錄。
+瀏覽器測試用軟體渲染，很吃 CPU。一次只跑一支、用低優先權；跑整套或模擬前先問使用者。
 
 ## 3. 檔案結構
 
@@ -46,6 +48,8 @@ Windows 的 Python 指令若是 `python`，把 `package.json` 裡的 `python3` �
 | `src/js/07-audio.js` | 音效 `FX`、曲子 `SONG`、選曲 `wantSong()` |
 | `src/js/08-input-title.js` | 觸控、鍵盤移動、對話框 `dialog()`、標題畫面 |
 | `src/js/09-save-sync.js` | 存檔合併、雲端同步、存檔碼 |
+| `src/js/09b-cloud-link.js` | 自架同步的連線物件 `makeCloudLink()`：HTTP、金鑰、版本、重送 |
+| `src/js/09c-cloud-ui.js` | 同步視窗：開始同步、配對、解除、刪除 |
 | `src/js/10-shortcuts-settings.js` | 桌面快捷鍵、Esc、設定頁、開局選單 |
 | `src/js/11-run-flow.js` | 挑戰流程：開店、事件、達標、加碼、打烊、抽卡 |
 | `src/js/12-shop.js` | 升級商店 |
@@ -54,6 +58,8 @@ Windows 的 Python 指令若是 `python`，把 `package.json` 裡的 `python3` �
 | `src/js/15-main.js` | `draw()`、鏡頭、畫質自動調整、主迴圈、啟動 |
 | `tests/` | 瀏覽器自動測試；`screenshots.py 寬 高 前綴` 可截全部主要畫面 |
 | `tools/sim/` | 平衡模擬機器人 |
+| `server/` | 同步伺服器（Cloudflare Workers ＋ D1），獨立的 npm 專案，部署步驟見 `server/README.md` |
+| `docs/superpowers/` | 同步功能的設計文件與實作計畫 |
 | `docs/review-v3.md` | 早期版本的審查報告，僅供參考 |
 
 ## 4. 一定要知道的規則
@@ -82,6 +88,7 @@ Windows 的 Python 指令若是 `python`，把 `package.json` 裡的 `python3` �
 | `snow-diner-meta-v1` | `META` |
 | `snow-diner-set-v1` | 設定 |
 | `snow-diner-cloud-v1` | 同步狀態 |
+| `snow-diner-link-v1` | 自架同步的裝置金鑰與版本。不可放進存檔或存檔碼 |
 
 `META.era` 是「清除進度」的世代編號，用來避免另一台裝置把已清除的進度救回來。
 
@@ -148,74 +155,21 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 ## 8. 待辦
 
-### A. 跨裝置同步：讓沒有 Claude 帳號的玩家也能用（優先，方案待使用者決定）
+### A. 跨裝置同步（程式已完成，尚未部署）
 
-現況：雲端同步用的是 Claude artifact 平台的 `window.claude`，**搬到自己的網站後不存在**，遊戲會自動退回「用存檔碼」。本機存檔與存檔碼不受影響。
+採用 Cloudflare Workers ＋ D1 ＋配對碼。設計與取捨見 `docs/superpowers/specs/2026-12-27-cloud-sync-design.md`。
 
-條件：**必須免費**。網站預計放 GitHub Pages，它只能放靜態檔案，所以存檔要放在別處。
+- 有 `window.claude` 時走 Claude 平台的同步；否則用 `01-settings.js` 的 `CLOUD_API`。它目前只在 `localhost` 有值，部署後要填正式網址；空字串代表不提供雲端同步。
+- 玩家按「開始雲端同步」才會建立雲端存檔，沒連接就不送任何請求。
+- 自架同步只在打烊、一局結束、回標題、離開頁面時上傳（`flushCloud()`）。新增其他重要節點時，在 `save()` 之後呼叫它。
+- 每台裝置各有一把金鑰，伺服器只存雜湊。所有裝置的資料都遺失就救不回來。
+- 測試：`server/test/`、`tests/link.test.mjs`、`tests/test_cloud_link.py`、`tests/test_save_size.py`（最大存檔約 7.5 KB，上限 60,000 位元組）。
 
-#### 方案比較（免費額度查證於 2026-12-27，動工前請再確認）
+還沒做：
 
-| 方案 | 玩家要做的事 | 免費額度 | 主要限制 |
-|---|---|---|---|
-| **1. Cloudflare Workers ＋ D1，配對碼（建議）** | 第二台裝置輸入一次短碼 | 每天 10 萬次請求；D1 每個資料庫 500 MB | 要寫一支小型伺服器程式；超過額度當天會失敗 |
-| 2. Firebase（Spark）＋ Google 登入 | 按 Google 登入 | Firestore 每天讀 5 萬次、寫 2 萬次，共 1 GiB | 不含 Cloud Functions，配對碼無法安全限制嘗試次數 |
-| 3. Supabase ＋ Google 登入或配對碼 | 登入或輸入短碼 | 資料庫 500 MB、每月 50 萬次函式呼叫 | 一週活動太少會被暫停，不適合少人造訪的作品集 |
-| 4. 玩家自己的 Google 雲端硬碟 | 按 Google 登入並授權 | 用玩家自己的空間，沒有存檔資料庫 | 要設定 Google OAuth；授權會過期，重新連線較麻煩 |
-| 5. QR code／專屬連結／存檔檔案 | 每次手動搬 | 不需任何服務 | 不會自動同步；存檔太長時 QR code 掃不到 |
-
-不建議用 Cloudflare **KV** 存進度：免費版每天只能寫 1,000 次。遊戲最快每 20 秒上傳一次，一位玩家連玩一小時最多約 180 次，幾個人就會用完。
-
-用同樣的上限估算（只算寫入）：Workers 每天約可支撐 550 個玩家小時，Firestore 約 110 個。需要更多時，把 `queuePush()` 的 20 秒間隔拉長。
-
-#### 前端怎麼接（所有自動同步方案共用）
-
-1. 只改 `09-save-sync.js` 的 `connectCloud()`。合併、衝突詢問、清除世代都已寫好，不要重做。
-2. 給 `cdoc` 一個具備下列介面的物件：
-   - `cdoc.set(存檔物件)`，回傳 Promise
-   - `cdoc.onSnapshot(收到資料, 發生錯誤)`，資料要有 `exists`（布林值）、`data()`、`metadata.fromCache`
-3. 沒有即時推送的方案（1、4），在啟動時與切回分頁時各抓一次即可，不要持續輪詢，以免浪費額度。
-4. 「存檔與同步」視窗要新增連接、輸入配對碼、解除連接三個動作，文字記得補英文。
-5. 保留 `window.claude` 的原有路徑，讓 Claude 上的版本繼續可用。
-6. 測試可沿用 `tests/test_sync_two_devices.py`，它用假的雲端模擬兩台裝置。
-
-#### 方案 1 的設計
-
-| 端點 | 作用 |
-|---|---|
-| `POST /save` | 建立存檔，回傳隨機金鑰 |
-| `GET /save` | 用金鑰讀取存檔 |
-| `PUT /save` | 用金鑰寫入，附上看過的版本；版本不符回 409，交給前端既有的衝突流程 |
-| `DELETE /save` | 玩家刪除雲端存檔 |
-| `POST /pair` | 用金鑰換一組短碼 |
-| `POST /pair/claim` | 用短碼換回金鑰 |
-
-- 金鑰至少 128 位元隨機值，放在 `Authorization` 標頭，不要放網址。資料庫只存金鑰的雜湊。
-- 金鑰存在各裝置的 `localStorage`。所有裝置都遺失時就救不回來，介面要說明，並提醒保留存檔碼。
-- 短碼 8 碼、10 分鐘過期、用過即失效，並依來源限制嘗試次數。
-- 短碼對應的金鑰要能還原才能交給第二台裝置，所以配對期間要暫存金鑰，領取或過期後立刻刪除。
-- 限制單筆存檔大小（例如 64 KB），並限制建立存檔的頻率。
-- CORS 只允許自己的網站與本機開發網址。CORS 不是安全機制，保護仍要靠金鑰與次數限制。
-- 清掉長期沒更新的存檔，例如一年。
-
-#### 方案 2 的設計
-
-- 用 Google 登入，文件路徑含使用者 ID，資料庫規則只允許本人讀寫，並限制文件大小。
-- **compat** 版 Firestore 的文件介面和 `cdoc` 的形狀相近（`exists` 是屬性）；模組版的 `exists()` 是方法，要包一層。
-- 前端的 Firebase 設定值會公開，保護要靠規則；管理員金鑰絕不能放進前端。
-- 不要升級到 Blaze 付費方案，維持 Spark 就不會產生帳單，超過額度只會停用。
-
-#### 需要使用者自己做的事
-
-註冊選定服務的帳號、建立專案並提供設定值。AI 不要要求使用者把密碼或管理金鑰貼進對話。
-
-#### 額度來源
-
-- https://developers.cloudflare.com/workers/platform/pricing/
-- https://developers.cloudflare.com/d1/platform/limits/
-- https://firebase.google.com/docs/projects/billing/firebase-pricing-plans
-- https://supabase.com/pricing
-- https://developers.google.com/workspace/drive/api/guides/appdata
+- 部署（需要使用者的 Cloudflare 帳號），步驟見 `server/README.md`。
+- 確認免費版能不能用限流綁定 `RL`。只在本機模擬過；不能用就從 `wrangler.jsonc` 移除，伺服器會略過限流。
+- 真機驗證：手機鎖定螢幕或關閉分頁時，上傳是否送達。沒送達時，下次開啟會補傳。
 
 ### B. 公開到自己的網站前
 
@@ -228,7 +182,7 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 - 真實 iPhone／Android 的操作手感、效能、安全區域與音訊。
 - 真實電腦 GPU 上的順暢度。開發環境只有軟體渲染，量不出實際 FPS。
-- 真實帳號的雲端同步，只用模擬的雲端測過。
+- 真實的雲端同步。Claude 版只用模擬的雲端測過；自架版的伺服器在本機 wrangler 上跑過，遊戲端用假伺服器測過，兩者還沒在正式環境一起跑過。
 - 音樂與音效的聽感，只量過音量與選曲。
 - 真人遊玩的難度，數據全部來自機器人。
 

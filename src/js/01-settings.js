@@ -18,3 +18,5 @@ const saveCfg = () => {
     localStorage.setItem(SKEY, JSON.stringify(CFG));
   } catch (e) {}
 };
+/* 同步伺服器網址，部署後填入正式網址；空字串代表不提供雲端同步 */
+const CLOUD_API = location.hostname === 'localhost' ? 'http://localhost:8787' : '';
