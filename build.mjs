@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 // 正式網址，結尾要有 /，例如 https://帳號.github.io/snow-diner/。填了才會輸出社群分享圖
-const SITE = '';
+const SITE = 'https://lancepokaiwang.github.io/snow-diner/';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 const read = (p) => readFileSync(at(p), 'utf8').replace(/\r\n/g, '\n');

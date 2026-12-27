@@ -176,10 +176,7 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 已完成：Three.js 放進 `dist/`、公開網站不提供 `window.__game`、移除 Claude 專用的 meta、加上圖示與分享圖。由 `tests/test_publish.py` 檢查。
 
-部署時還要做：
-
-- 把正式網址填進 `build.mjs` 的 `SITE`。沒填就不會輸出分享圖標籤，因為社群網站只接受完整網址。
-- 決定提交紀錄裡的 Email 是否要在推送前換掉。
+網址是 https://lancepokaiwang.github.io/snow-diner/ ，推送到 `main` 後由 `.github/workflows/pages.yml` 建置並發布 `dist/`。換網址時，要一起改 `build.mjs` 的 `SITE`。
 
 ### C. 還沒驗證過的項目
 
