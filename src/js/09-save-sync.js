@@ -1,0 +1,417 @@
+/* ---------- 存檔與同步 ----------
+   本機永遠先存；雲端只放一份「整包存檔」。synced 記住這台最後看過的雲端版本，
+   雲端版本變了而這台也有新進度時，才算衝突，由玩家選擇 */
+const CK = 'snow-diner-cloud-v1';
+let CL = null,
+  cloud = null,
+  cdoc = null,
+  cState = 'connect',
+  pushing = false,
+  pushT = 0,
+  lastPush = 0,
+  told = 0;
+const saveCL = () => {
+  try {
+    localStorage.setItem(CK, JSON.stringify(CL));
+  } catch (e) {}
+};
+/* 外來資料只留數字、布林與短英數字串，避免壞資料進到畫面 */
+function clean(x, d = 0) {
+  if (x === null || typeof x === 'boolean') return x;
+  if (typeof x === 'number') return Number.isFinite(x) ? x : 0;
+  if (typeof x === 'string') return /^[A-Za-z0-9]{0,14}$/.test(x) ? x : null;
+  if (d > 6 || typeof x !== 'object') return null;
+  if (Array.isArray(x))
+    return x
+      .slice(0, 200)
+      .map((v) => clean(v, d + 1))
+      .filter((v) => v !== null);
+  const o = {};
+  for (const k of Object.keys(x).slice(0, 300))
+    if (/^[A-Za-z0-9_]{1,16}$/.test(k) && k !== '__proto__') o[k] = clean(x[k], d + 1);
+  return o;
+}
+const isO = (x) => !!x && typeof x === 'object' && !Array.isArray(x),
+  num = (x, d) => (typeof x === 'number' ? x : d);
+function vet(b) {
+  b = clean(b);
+  if (!isO(b) || b.v !== 1) return null;
+  const okS = (q) => isO(q) && isO(q.own) && isO(q.paid) && isO(q.carry) && typeof q.money === 'number';
+  if (!okS(b.free) || b.free.run) b.free = null;
+  const R = b.run?.run;
+  if (
+    !okS(b.run) ||
+    !isO(R) ||
+    typeof R.day !== 'number' ||
+    typeof R.t !== 'number' ||
+    !KITS.some((k) => k.id === R.kit) ||
+    !['play', 'choice', 'cards', 'over'].includes(R.phase)
+  )
+    b.run = null;
+  else {
+    for (const k of ['cards', 'offer', 'ev', 'next', 'bag']) if (!Array.isArray(R[k])) R[k] = [];
+    R.cards = R.cards.filter((id) => CARD[id]);
+    R.offer = R.offer.filter((o) => CARD[o.id || o]);
+    R.ev = R.ev.filter((k) => EV[k]);
+    R.next = R.next.filter((k) => EV[k]);
+    for (const k of ['rar', 'clv']) if (!isO(R[k])) R[k] = {};
+  }
+  const m = isO(b.meta) ? b.meta : {};
+  b.meta = {
+    lv: Math.max(1, num(m.lv, 1)),
+    best: num(m.best, 0),
+    col: isO(m.col) ? m.col : {},
+    era: num(m.era, 0),
+    skin: SKINS.some((k) => k.id === m.skin) ? m.skin : 'chef',
+    st: {},
+    ach: {},
+  };
+  for (const k in byStat) if (typeof m.st?.[k] === 'number') b.meta.st[k] = m.st[k];
+  for (const a of ACH) if (m.ach?.[a.id]) b.meta.ach[a.id] = 1;
+  b.t = num(b.t, 0);
+  return b;
+}
+const bundle = () =>
+  vet(JSON.parse(JSON.stringify({ v: 1, t: Date.now(), free: read(KEY), run: read(RKEY), meta: META })));
+const hasProg = (b) =>
+  !!b &&
+  ((b.free && (b.free.served > 0 || Object.keys(b.free.own).length > 0)) ||
+    (b.run && b.run.run.phase !== 'over') ||
+    b.meta.lv > 1 ||
+    b.meta.best > 0 ||
+    Object.keys(b.meta.ach).length > 0);
+const mergeMeta = (a, b) => {
+  const ea = a.era || 0,
+    eb = b.era || 0;
+  if (ea !== eb) return Object.assign({ st: {}, ach: {}, col: {} }, ea > eb ? a : b);
+  const st = Object.assign({}, a.st);
+  for (const k in b.st || {}) st[k] = Math.max(st[k] || 0, b.st[k]);
+  const col = Object.assign({}, a.col);
+  for (const k in b.col || {}) if (CARD[k]) col[k] = Math.max(col[k] ?? 0, num(b.col[k], 0));
+  return {
+    lv: Math.max(a.lv, b.lv),
+    best: Math.max(a.best, b.best),
+    col,
+    era: ea,
+    skin: a.skin || b.skin || 'chef',
+    st,
+    ach: Object.assign({}, a.ach, b.ach),
+  };
+};
+const stable = (x) =>
+  Array.isArray(x)
+    ? '[' + x.map(stable) + ']'
+    : isO(x)
+      ? '{' +
+        Object.keys(x)
+          .sort()
+          .map((k) => k + stable(x[k])) +
+        '}'
+      : String(x);
+const sig = (b) => {
+  let h = 5381;
+  for (const c of stable([b.free, b.run])) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  return h;
+};
+const takeOver = () => {
+  if (cloud && CL) CL.synced = cloud.t;
+  lastPush = 0;
+};
+function initCL() {
+  CL = Object.assign({ synced: 0, dirty: false }, read(CK));
+  if (!read(CK)) {
+    CL.dirty = CL.play = hasProg(bundle());
+    saveCL();
+  }
+}
+function touch(play) {
+  if (!CL) return;
+  if (play && !CL.play) {
+    CL.play = true;
+    saveCL();
+  }
+  if (!CL.dirty) {
+    CL.dirty = true;
+    saveCL();
+  }
+  queuePush();
+}
+function setCloud(q) {
+  cState = q;
+  showCloud();
+}
+function showCloud() {
+  txt(
+    $('syncS'),
+    {
+      ok: '雲端同步：已同步',
+      busy: '雲端同步：同步中…',
+      connect: '雲端同步：連線中…',
+      off: '雲端同步：這裡無法使用，請用存檔碼',
+      err: '雲端同步：暫時失敗，稍後會重試',
+      conflict: '雲端同步：兩邊進度不同，回標題選擇',
+      old: '雲端同步：請重新整理以更新遊戲',
+    }[cState],
+  );
+  txt($('cloudT'), { ok: '☁️ 已同步', busy: '☁️ 同步中…' }[cState] || '');
+}
+function queuePush(ms = 1500) {
+  if (!cdoc || pushT || cState === 'old') return;
+  pushT = setTimeout(
+    () => {
+      pushT = 0;
+      push();
+    },
+    Math.max(ms, 20000 - (Date.now() - lastPush)),
+  );
+}
+async function push() {
+  if (!cdoc || pushing || cState === 'old' || !CL.dirty || (cloud && cloud.t !== CL.synced)) return;
+  const b = bundle();
+  b.t = Math.max(Date.now(), (cloud?.t || 0) + 1);
+  pushing = true;
+  const pl = CL.play;
+  CL.dirty = CL.play = false;
+  lastPush = Date.now();
+  setCloud('busy');
+  try {
+    await cdoc.set(b);
+    cloud = b;
+    CL.synced = b.t;
+    CL.sig = sig(b);
+    saveCL();
+    setCloud('ok');
+  } catch (e) {
+    CL.dirty = true;
+    CL.play = CL.play || pl;
+    saveCL();
+    setCloud('err');
+    setTimeout(() => queuePush(), 30000);
+  }
+  pushing = false;
+  if (CL.dirty) queuePush();
+}
+/* 把一份存檔寫進本機（只在標題畫面呼叫） */
+function adopt(b) {
+  popQ = [];
+  try {
+    for (const [k, v] of [
+      [KEY, b.free],
+      [RKEY, b.run],
+    ])
+      v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k);
+    META = mergeMeta(META, b.meta);
+    localStorage.setItem(MKEY, JSON.stringify(META));
+  } catch (e) {}
+  memFree = b.free;
+  titleButtons();
+}
+function pull(b) {
+  adopt(b);
+  CL.synced = b.t;
+  CL.sig = sig(b);
+  CL.play = false;
+  CL.dirty = JSON.stringify(mergeMeta(b.meta, META)) !== JSON.stringify(mergeMeta(b.meta, b.meta));
+  saveCL();
+  setCloud('ok');
+  if (CL.dirty) queuePush();
+  sfx('load');
+  toast('已載入雲端進度');
+}
+function reconcile() {
+  if (!cdoc || pushing || cState === 'connect' || cState === 'old') return;
+  if (!cloud) {
+    if (CL.dirty) queuePush();
+    setCloud('ok');
+    return;
+  }
+  if (cloud.t === CL.synced) {
+    if (CL.dirty) queuePush();
+    if (cState !== 'err') setCloud('ok');
+    return;
+  }
+  const mine = bundle();
+  if (!CL.dirty || !CL.play || !hasProg(mine)) {
+    if (onTitle) pull(cloud);
+    return;
+  }
+  if (CL.sig && sig(cloud) === CL.sig) {
+    META = mergeMeta(META, cloud.meta);
+    try {
+      localStorage.setItem(MKEY, JSON.stringify(META));
+    } catch (e) {}
+    CL.synced = cloud.t;
+    saveCL();
+    setCloud('ok');
+    queuePush();
+    return;
+  }
+  setCloud('conflict');
+  if (onTitle) {
+    if (!anyModal()) askSave(mine);
+  } else if (told !== cloud.t) {
+    told = cloud.t;
+    toast('雲端有另一份進度，回標題可以選擇');
+  }
+}
+const when = (t) =>
+  new Date(t).toLocaleString(CFG.lang === 'zh' ? 'zh-TW' : 'en-US', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+const sumUp = (b) => {
+  const n = Math.round(b.free?.served || 0),
+    R = b.run?.run;
+  return R && R.phase !== 'over'
+    ? `挑戰：難度 ${R.lv} 第 ${R.day} 天・自由經營：賣出 ${n} 份`
+    : `沒有進行中的挑戰・自由經營：賣出 ${n} 份`;
+};
+function askSave(mine) {
+  const c = cloud;
+  dialog('<h2>兩邊的進度不同</h2><p>這台裝置和雲端各有新的進度，要用哪一份？已解鎖的難度和卡片圖鑑會合併保留。</p>', [
+    [
+      `用雲端的進度<span class="sub">${tr(sumUp(c))} · ${when(c.t)}</span>`,
+      'pill big sky',
+      () => {
+        closeAll();
+        pull(c);
+      },
+    ],
+    [
+      `用這台裝置的進度<span class="sub">${sumUp(mine)}</span>`,
+      'pill big go',
+      () => {
+        closeAll();
+        META = mergeMeta(META, c.meta);
+        CL.synced = c.t;
+        CL.dirty = true;
+        saveMeta();
+        saveCL();
+        lastPush = 0;
+        titleButtons();
+        push();
+      },
+    ],
+  ]);
+}
+async function connectCloud() {
+  try {
+    const use = window.claude?.use;
+    if (!use) {
+      setCloud('off');
+      return;
+    }
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    const id = db && user && (await user.id());
+    if (!id) {
+      setCloud('off');
+      return;
+    }
+    cdoc = db.doc('data/users/' + id + '/save');
+    cdoc.onSnapshot(
+      (q) => {
+        if (q.metadata?.fromCache || pushing) return;
+        const raw = q.exists ? q.data() : null;
+        if (raw && raw.v > 1) {
+          setCloud('old');
+          return;
+        }
+        const b = raw ? vet(JSON.parse(JSON.stringify(raw))) : null;
+        if (b && cloud && b.t < cloud.t) return;
+        cloud = b;
+        if (cState === 'connect' || cState === 'err') setCloud('ok');
+        reconcile();
+      },
+      () => {
+        setCloud(cState === 'connect' ? 'off' : 'err');
+      },
+    );
+  } catch (e) {
+    setCloud('off');
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && CL?.dirty) {
+    clearTimeout(pushT);
+    pushT = 0;
+    push();
+  }
+});
+/* 存檔碼：JSON → 壓縮 → base64url */
+const b64 = (u) => {
+    let q = '';
+    for (const c of u) q += String.fromCharCode(c);
+    return btoa(q).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+  un64 = (q) => Uint8Array.from(atob(q.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const pipe = async (u, T) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(T)).arrayBuffer());
+async function makeCode() {
+  const u = new TextEncoder().encode(JSON.stringify(bundle()));
+  try {
+    return 'SDZ' + b64(await pipe(u, new CompressionStream('deflate')));
+  } catch (e) {
+    return 'SDJ' + b64(u);
+  }
+}
+async function readCode(q) {
+  q = q.replace(/\s+/g, '');
+  if (q.length > 60000) return null;
+  try {
+    let u = un64(q.slice(3));
+    if (q.startsWith('SDZ')) u = await pipe(u, new DecompressionStream('deflate'));
+    else if (!q.startsWith('SDJ')) return null;
+    return vet(JSON.parse(new TextDecoder().decode(u)));
+  } catch (e) {
+    return null;
+  }
+}
+$('syncBtn').onclick = async () => {
+  save();
+  closeAll();
+  showCloud();
+  $('codeOut').value = '';
+  $('codeIn').value = '';
+  say($('codeCopy'), '複製存檔碼');
+  say($('codeLoad'), '載入存檔碼');
+  $('sync').style.display = 'flex';
+  $('codeOut').value = await makeCode();
+};
+$('codeCopy').onclick = async () => {
+  const e = $('codeOut');
+  e.focus();
+  e.select();
+  try {
+    await navigator.clipboard.writeText(e.value);
+    say($('codeCopy'), '已複製');
+  } catch (x) {
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (y) {}
+    say($('codeCopy'), ok ? '已複製' : '請長按上面的文字手動複製');
+  }
+};
+$('codeIn').oninput = () => say($('codeLoad'), '載入存檔碼');
+$('codeLoad').onclick = async () => {
+  const b = await readCode($('codeIn').value);
+  if (!b) {
+    say($('codeLoad'), '存檔碼不正確，請重新複製');
+    sfx('deny');
+    return;
+  }
+  if (hasProg(bundle()) && $('codeLoad').dataset.zh !== '會取代這台裝置的進度，再按一次確認') {
+    say($('codeLoad'), '會取代這台裝置的進度，再按一次確認');
+    return;
+  }
+  onTitle = true;
+  S = demo();
+  META.era = b.meta.era = Math.max(META.era || 0, b.meta.era);
+  adopt(b);
+  takeOver();
+  touch(1);
+  title();
+  sfx('load');
+  toast('進度已載入');
+};

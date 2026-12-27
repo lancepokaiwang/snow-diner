@@ -1,0 +1,15 @@
+{
+  "name": "snow-diner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "format": "prettier --write \"src/js/*.js\" src/style.css build.mjs",
+    "test": "node build.mjs && python3 tests/run_all.py",
+    "sim": "node build.mjs && python3 tools/sim/run.py",
+    "serve": "node build.mjs && npx --yes serve dist"
+  },
+  "prettier": { "printWidth": 120, "singleQuote": true, "embeddedLanguageFormatting": "off" },
+  "devDependencies": { "prettier": "^3.0.0", "three": "0.160.0" }
+}
