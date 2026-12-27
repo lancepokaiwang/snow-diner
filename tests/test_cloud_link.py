@@ -76,7 +76,7 @@ with sync_playwright() as p:
             d.c = b.new_context(viewport={'width': size[0], 'height': size[1]}); d.g = d.c.new_page(); d.srv = srv
             d.g.on('pageerror', lambda x: errs.append(str(x)))
             d.g.route('**/three.min.js', lambda r: r.fulfill(path=THREE, content_type='text/javascript'))
-            d.g.route(SITE + '**', lambda r: r.fulfill(path=GAME_PATH, content_type='text/html'))
+            d.g.route(SITE, lambda r: r.fulfill(path=GAME_PATH, content_type='text/html'))
             d.g.route(API + '/**', srv.route)
             if init: d.g.add_init_script(init)
             d.g.goto(SITE); d.d('CFG.gfx=2;saveCfg();applyGfx();1')

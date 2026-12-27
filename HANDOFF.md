@@ -8,7 +8,7 @@
 - 用途是作品集，目前不打算上架商店。
 - 核心循環：鋸子切大魚 → 取肉 → 下鍋 → 端湯 → 上菜 → 收錢 → 買設備。
 - 兩種模式：**7 天挑戰**（每日目標、加碼、抽卡、事件、魚王、難度、無盡營業）與**自由經營**。
-- 技術：Three.js r160 ＋ 原生 JavaScript，沒有框架，沒有外部圖片或音檔。建置後是單一 HTML，只從 CDN 載入 Three.js。
+- 技術：Three.js r160 ＋ 原生 JavaScript，沒有框架，沒有外部圖片或音檔。建置後的 `dist/` 可直接放上靜態網站，Three.js 一併放入，不依賴 CDN。
 
 ## 2. 開始開發
 
@@ -56,6 +56,7 @@ cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 | `src/js/13-game-loop.js` | `update(dt)`：移動、生產、販售、事件、員工 AI |
 | `src/js/14-hud.js` | 光線、狀態列、「目前效果」面板、標籤位置 |
 | `src/js/15-main.js` | `draw()`、鏡頭、畫質自動調整、主迴圈、啟動 |
+| `public/` | 網站圖示與社群分享圖，建置時複製到 `dist/`。重新產生用 `tools/make_images.py` |
 | `tests/` | 瀏覽器自動測試；`screenshots.py 寬 高 前綴` 可截全部主要畫面 |
 | `tools/sim/` | 平衡模擬機器人 |
 | `server/` | 同步伺服器（Cloudflare Workers ＋ D1），獨立的 npm 專案，部署步驟見 `server/README.md` |
@@ -71,7 +72,7 @@ cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 5. **存檔欄位只增不改。** 新欄位要有預設值，讓舊存檔讀得進來；外來存檔會經過 `vet()` 過濾，新的 `META` 欄位要一起加進 `vet()` 和 `mergeMeta()`，否則同步時會遺失。
 6. **`onTitle` 為真時是標題的示範餐廳**，不可寫入存檔、成就或統計。
 7. **遊戲邏輯只放 `update(dt)`，畫面只放 `draw()`。** 模擬器只跑 `update()`，混在一起會讓平衡測試失準。
-8. **`window.__game` 是測試入口**，內含 `eval`。測試與模擬都靠它，正式公開前再處理（見第 8 節）。
+8. **`window.__game` 是測試入口**，內含 `eval`。測試與模擬都靠它。只在直接開啟檔案或 `localhost` 時存在，公開網站上沒有。
 9. 不要直接升級 Three.js：0.161 起已沒有 `build/three.min.js`，升級等於要改成 ES module 載入。
 
 ## 5. 狀態與存檔
@@ -173,10 +174,12 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 ### B. 公開到自己的網站前
 
-- 把 Three.js 放進專案一起部署，不依賴 CDN。
-- 移除或限制 `window.__game`，例如只在網址有 `?dev` 時啟用。
-- 移除只給 Claude 平台用的 `<meta name="claude:search">`。
-- 補上網站圖示與社群分享圖。
+已完成：Three.js 放進 `dist/`、公開網站不提供 `window.__game`、移除 Claude 專用的 meta、加上圖示與分享圖。由 `tests/test_publish.py` 檢查。
+
+部署時還要做：
+
+- 把正式網址填進 `build.mjs` 的 `SITE`。沒填就不會輸出分享圖標籤，因為社群網站只接受完整網址。
+- 決定提交紀錄裡的 Email 是否要在推送前換掉。
 
 ### C. 還沒驗證過的項目
 
