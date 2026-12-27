@@ -1,0 +1,11 @@
+{
+  "name": "snow-diner-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false },
+  // 部署前把 database_id 換成實際的值，ORIGINS 填正式網站（多個用逗號分隔）
+  "d1_databases": [{ "binding": "DB", "database_name": "snow-diner", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "ratelimits": [{ "name": "RL", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
+  "vars": { "ORIGINS": "" },
+  "triggers": { "crons": ["0 20 * * 0"] }
+}
