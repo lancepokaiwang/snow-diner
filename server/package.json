@@ -3,10 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.19.0" },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
     "dev": "wrangler dev --port 8787",
     "db:local": "wrangler d1 execute snow-diner --local --file schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }
