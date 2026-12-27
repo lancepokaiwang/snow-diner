@@ -265,3 +265,21 @@ test('清理過期資料', async () => {
   assert.equal((await call('GET', '/save', { token: keep })).status, 200);
   assert.deepEqual(['saves', 'devices', 'pairs', 'daily'].map((t) => env.DB.rows(t).length), [2, 2, 0, 1]);
 });
+
+test('領取時可自帶金鑰，回應遺失也能用它確認', async () => {
+  const { env, call, create, pair } = setup();
+  const c = await pair(await create());
+  const token = 'A'.repeat(42) + '_';
+  const r = await call('POST', '/pair/claim', { body: { code: c, token } });
+  assert.deepEqual([r.status, r.json.token], [200, token]);
+  assert.equal((await call('GET', '/save', { token })).status, 200);
+  assert.ok(!JSON.stringify(env.DB.rows('devices')).includes(token));
+});
+
+test('自帶的金鑰格式不對就拒絕，不消耗短碼', async () => {
+  const { call, create, pair, claim } = setup();
+  const c = await pair(await create());
+  for (const token of ['', 'short', 'A'.repeat(42), 'A'.repeat(44), 'A'.repeat(42) + '!', 5, null])
+    assert.deepEqual([token, (await call('POST', '/pair/claim', { body: { code: c, token } })).status], [token, 400]);
+  assert.equal((await claim(c)).status, 200);
+});

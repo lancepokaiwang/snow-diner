@@ -147,6 +147,7 @@ function touch(play) {
   if (!CL.dirty) {
     CL.dirty = true;
     saveCL();
+    if (cdoc?.lazy) showCloud();
   }
   if (!cdoc?.lazy) queuePush();
 }
@@ -165,10 +166,13 @@ function setCloud(q) {
   showCloud();
 }
 function showCloud() {
+  // 自架同步要等重要節點才上傳，這段期間不能說已同步
+  const q = cState === 'ok' && cdoc?.lazy && CL.dirty ? 'wait' : cState;
   txt(
     $('syncS'),
     {
       ok: '雲端同步：已同步',
+      wait: '雲端同步：有新進度，打烊或離開時上傳',
       busy: '雲端同步：同步中…',
       connect: '雲端同步：連線中…',
       off: '雲端同步：這裡無法使用，請用存檔碼',
@@ -176,10 +180,10 @@ function showCloud() {
       conflict: '雲端同步：兩邊進度不同，回標題選擇',
       old: '雲端同步：請重新整理以更新遊戲',
       none: '雲端同步：尚未開始',
-    }[cState],
+    }[q],
   );
   renderCloudUI();
-  txt($('cloudT'), { ok: '☁️ 已同步', busy: '☁️ 同步中…' }[cState] || '');
+  txt($('cloudT'), { ok: '☁️ 已同步', wait: '☁️ 等待上傳', busy: '☁️ 同步中…' }[q] || '');
 }
 function queuePush(ms = 1500) {
   if (!cdoc || pushT || cState === 'old') return;
@@ -424,6 +428,7 @@ async function connectCloud() {
         fetch: (u, o) => fetch(u, o),
         now: () => Date.now(),
         defer: (f) => setTimeout(f, 0),
+        newToken: () => b64(crypto.getRandomValues(new Uint8Array(32))),
       });
       if (cloudLink.linked()) attachCloud();
       else setCloud('none');

@@ -8,7 +8,7 @@ ONLY = sys.argv[1] if len(sys.argv) > 1 else ''
 
 class Server:
     def __init__(s):
-        s.saves, s.tokens, s.codes, s.log, s.held, s.mode, s.get, s.n = {}, {}, {}, [], [], 'ok', 'ok', 0
+        s.saves, s.tokens, s.codes, s.log, s.held, s.mode, s.get, s.claim, s.n = {}, {}, {}, [], [], 'ok', 'ok', 'ok', 0
 
     def count(s, m, path='/save'):
         return sum(1 for x in s.log if x[0] == m and x[1] == path)
@@ -37,7 +37,7 @@ class Server:
         if s.mode == 'hold' or (q.method == 'GET' and s.get == 'hold'): s.held.append((r, path, body)); return
         if isinstance(s.mode, int): return s.reply(r, s.mode, {'error': 'x'})
         code, out = s.act(q, path, body)
-        if s.mode == 'lose': return r.abort()
+        if s.mode == 'lose' or (path == '/pair/claim' and s.claim == 'lose'): return r.abort()
         s.reply(r, code, out)
 
     def release(s):
@@ -50,7 +50,7 @@ class Server:
         if path == '/pair/claim':
             i = s.codes.pop(body['code'].upper().replace('-', '').replace(' ', ''), None)
             if not i: return 404, {'error': 'bad_code'}
-            s.n += 1; t = f'tok{s.n}'; s.tokens[t] = i
+            t = body['token']; s.tokens[t] = i
             return 200, {'token': t, **s.saves[i]}
         t = (q.headers.get('authorization') or '')[7:]; i = s.tokens.get(t)
         if i not in s.saves: return 401, {'error': 'unauthorized'}
@@ -351,6 +351,21 @@ with sync_playwright() as p:
                 d.d('cloudLink.refresh(true);1'); d.until(f'cloud&&cloud.run.money==={m}'); d.d('onTitle||title();1')
             d.g.locator('#dlg button', has_text=side).click(); d.rest(200); assert '兩邊的進度不同' in d.modal() and money(s) == 51
             d.g.locator('#dlg button', has_text=side).click(); d.until("cState==='ok'&&!CL.dirty"); assert money(s) == (51 if side == '用雲端' else 60) == d.d('read(RKEY).money'); d.close()
+
+    @test
+    def 小修_領取的回應遺失():
+        s = Server(); a = linked(s); s.codes['ABCDEFGH'] = 's1'; s.claim = 'lose'; d = Dev(s); join(d); d.until("cState==='ok'&&onTitle"); d.rest(200)
+        assert d.d('read(RKEY).money') == 1234 and len(s.tokens) == 2; d.close()
+        s.codes['ABCDEFGH'] = 's1'; s.get = 'drop'; d = Dev(s); join(d); d.rest(); assert '連線失敗，請稍後再試' in d.g.inner_text('#sync') and d.d('cState') == 'none'
+        s.get = s.claim = 'ok'; d.g.click('#pairGo'); d.until("cState==='ok'&&onTitle"); assert len(s.tokens) == 3, s.tokens; a.close(); d.close()
+
+    @test
+    def 小修_未上傳時不顯示已同步():
+        s = Server(); d = linked(s); text = "$('syncS').textContent"; mark = "$('cloudT').textContent"
+        assert '已同步' in d.d(text) and '已同步' in d.d(mark)
+        d.play(); assert '有新進度' in d.d(text) and '已同步' not in d.d(mark), d.d(text)
+        panel(d); assert '有新進度' in d.g.inner_text('#syncS'); d.d("setLang('en');showCloud();1"); assert 'uploads' in d.g.inner_text('#syncS'); d.d("setLang('zh');1")
+        d.d('lastPush=0;flushCloud();1'); d.until('!CL.dirty&&!pushing'); assert '已同步' in d.d(text) and '已同步' in d.d(mark); d.close()
 
     # ---- 執行 ----
     for t in tests:

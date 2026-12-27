@@ -11,13 +11,14 @@ vm.runInContext(src + '\n;globalThis.makeCloudLink = makeCloudLink;', box);
 const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 function setup(link = null, shared) {
   const st = shared || { link };
-  const env = { st, calls: [], plan: [], deferred: [], time: 1e6, snaps: [], errs: [] };
+  const env = { st, calls: [], plan: [], deferred: [], time: 1e6, snaps: [], errs: [], made: 0 };
   env.link = box.makeCloudLink({
     api: 'http://api',
     load: () => st.link,
     store: (v) => (st.link = v && JSON.parse(JSON.stringify(v))),
     now: () => env.time,
     defer: (f) => env.deferred.push(f),
+    newToken: () => 'mine' + ++env.made,
     fetch: async (url, o) => {
       env.calls.push({ url, ...o, sent: st.link && [...(st.link.sent || [])] });
       const r = await env.plan.shift();
@@ -236,4 +237,49 @@ test('別的分頁換了新連接時，舊分頁的 401 不會刪掉它', async 
   await assert.rejects(e.link.set(save(5)));
   same(e.st.link, { token: 'new', rev: 1, sent: [] });
   assert.equal(e.link.linked(), false);
+});
+
+const claimed = [200, { rev: 3, data: save(1) }];
+const paths = (e) => e.calls.map((c) => c.method + ' ' + c.url.slice(10));
+
+test('領取成功但回應遺失：自動確認並接上', async () => {
+  const e = setup();
+  e.plan.push('drop', claimed);
+  same(await e.link.claim('ABCD'), save(1));
+  same(paths(e), ['POST /pair/claim', 'GET /save']);
+  same(JSON.parse(e.calls[0].body), { code: 'ABCD', token: 'mine1' });
+  assert.equal(e.calls[1].headers.Authorization, 'Bearer mine1');
+  same(e.st.link, { token: 'mine1', rev: 0, sent: [] });
+});
+
+test('領取沒送達：短碼還能用，不影響本機', async () => {
+  const e = setup();
+  e.plan.push('drop', [401, {}]);
+  await assert.rejects(e.link.claim('ABCD'), (x) => x.status === 0 && !x.gone);
+  assert.equal(e.st.link, null);
+  e.flush();
+  assert.equal(e.errs.length, 0);
+  e.plan.push([200, { token: 'mine2', rev: 3, data: save(1) }]);
+  await e.link.claim('ABCD');
+  assert.equal(e.st.link.token, 'mine2');
+});
+
+test('一直斷線：下次先確認上次的結果，不重複領取', async () => {
+  const e = setup();
+  e.plan.push('drop', 'drop');
+  await assert.rejects(e.link.claim('ABCD'), (x) => x.status === 0);
+  e.plan.push(claimed);
+  same(await e.link.claim('ab-cd'), save(1));
+  same(paths(e).slice(2), ['GET /save']);
+  assert.equal(e.st.link.token, 'mine1');
+});
+
+test('改用別的短碼時，先釋放上次可能領到的裝置', async () => {
+  const e = setup();
+  e.plan.push('drop', 'drop');
+  await assert.rejects(e.link.claim('ABCD'));
+  e.plan.push([204], [200, { token: 'mine2', rev: 1, data: save(9) }]);
+  same(await e.link.claim('WXYZ'), save(9));
+  same(paths(e).slice(2), ['DELETE /device', 'POST /pair/claim']);
+  assert.equal(e.calls[2].headers.Authorization, 'Bearer mine1');
 });

@@ -1917,6 +1917,8 @@ const LANG={en:[["雪原食堂","Snowfield Diner"],
 ["連線失敗，請稍後再試","Couldn't connect. Try again later"],
 ["今天的新存檔已達上限，請明天再試","No more new cloud saves today. Try again tomorrow"],
 ["試太多次了，請稍後再試","Too many attempts. Try again later"],
+["雲端同步：有新進度，打烊或離開時上傳","Cloud sync: new progress uploads at day end or when you leave"],
+["☁️ 等待上傳","☁️ Waiting to upload"],
 ["雲端同步：尚未開始","Cloud sync: not started"],
 ["存檔太大，無法同步，請改用存檔碼","Your save is too large to sync. Use a save code"],
 ["雲端存檔已不存在，這台裝置已解除連接","The cloud save no longer exists. This device was disconnected"],
@@ -5445,6 +5447,7 @@ function touch(play) {
   if (!CL.dirty) {
     CL.dirty = true;
     saveCL();
+    if (cdoc?.lazy) showCloud();
   }
   if (!cdoc?.lazy) queuePush();
 }
@@ -5463,10 +5466,13 @@ function setCloud(q) {
   showCloud();
 }
 function showCloud() {
+  // 自架同步要等重要節點才上傳，這段期間不能說已同步
+  const q = cState === 'ok' && cdoc?.lazy && CL.dirty ? 'wait' : cState;
   txt(
     $('syncS'),
     {
       ok: '雲端同步：已同步',
+      wait: '雲端同步：有新進度，打烊或離開時上傳',
       busy: '雲端同步：同步中…',
       connect: '雲端同步：連線中…',
       off: '雲端同步：這裡無法使用，請用存檔碼',
@@ -5474,10 +5480,10 @@ function showCloud() {
       conflict: '雲端同步：兩邊進度不同，回標題選擇',
       old: '雲端同步：請重新整理以更新遊戲',
       none: '雲端同步：尚未開始',
-    }[cState],
+    }[q],
   );
   renderCloudUI();
-  txt($('cloudT'), { ok: '☁️ 已同步', busy: '☁️ 同步中…' }[cState] || '');
+  txt($('cloudT'), { ok: '☁️ 已同步', wait: '☁️ 等待上傳', busy: '☁️ 同步中…' }[q] || '');
 }
 function queuePush(ms = 1500) {
   if (!cdoc || pushT || cState === 'old') return;
@@ -5722,6 +5728,7 @@ async function connectCloud() {
         fetch: (u, o) => fetch(u, o),
         now: () => Date.now(),
         defer: (f) => setTimeout(f, 0),
+        newToken: () => b64(crypto.getRandomValues(new Uint8Array(32))),
       });
       if (cloudLink.linked()) attachCloud();
       else setCloud('none');
@@ -5840,7 +5847,7 @@ $('codeLoad').onclick = async () => {
    rev 以記憶體為準，同一瀏覽器的另一個分頁上傳後，這頁也會收到 409。
    sent 是送出後還沒確認結果的紀錄 [存檔時間, 內容指紋] */
 const LINK_KEY = 'snow-diner-link-v1';
-function makeCloudLink({ api, load, store, fetch, now, defer }) {
+function makeCloudLink({ api, load, store, fetch, now, defer, newToken }) {
   const raw = load();
   let me =
       raw && typeof raw.token === 'string' && raw.token && Number.isInteger(raw.rev)
@@ -5849,7 +5856,8 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
     onData = null,
     onErr = null,
     lastGet = -Infinity,
-    writes = 0;
+    writes = 0,
+    pend = null; // 送出後還不知道結果的領取 {code, token}
   // 別的分頁可能已經解除或換了新連接，那時只改自己的記憶體，不動儲存的資料
   const put = (v) => {
     const same = !me || load()?.token === me.token;
@@ -5859,8 +5867,8 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
   const isMine = (t) => me.sent.some((q) => q[0] === t);
   async function call(method, path, body, opt = {}) {
     const headers = {},
-      token = me?.token;
-    if (me) headers.Authorization = 'Bearer ' + me.token;
+      token = opt.token || me?.token;
+    if (token) headers.Authorization = 'Bearer ' + token;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (opt.rev !== undefined) headers['If-Match'] = String(opt.rev);
     const o = { method, headers, cache: 'no-store' };
@@ -5932,6 +5940,41 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
       }
     }
   }
+  /* 用自帶的金鑰問伺服器：剛才的領取到底有沒有成功 */
+  async function claimed() {
+    try {
+      return await call('GET', '/save', undefined, { token: pend.token });
+    } catch (e) {
+      if (e.status !== 401) throw e;
+      pend = null;
+      return null;
+    }
+  }
+  async function claim(code) {
+    const key = code.toUpperCase().replace(/[\s-]/g, '');
+    let r = null;
+    if (pend && pend.key === key) r = await claimed();
+    else if (pend) {
+      // 換了短碼：上次若其實領到了，先解除，避免留下沒人用的裝置
+      await call('DELETE', '/device', undefined, { token: pend.token }).catch((e) => {
+        if (e.status !== 401) throw e;
+      });
+      pend = null;
+    }
+    if (!r) {
+      pend = { key, token: newToken() };
+      try {
+        r = await call('POST', '/pair/claim', JSON.stringify({ code, token: pend.token }));
+      } catch (e) {
+        if (e.status && e.status < 500) pend = null;
+        else r = await claimed();
+        if (!r) throw e;
+      }
+    }
+    put({ token: r.token || pend.token, rev: 0, sent: [] });
+    pend = null;
+    return r.data;
+  }
   return {
     lazy: true,
     linked: () => !!me,
@@ -5950,11 +5993,7 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
       const r = await call('POST', '/save', JSON.stringify(save));
       put({ token: r.token, rev: r.rev, sent: [] });
     },
-    async claim(code) {
-      const r = await call('POST', '/pair/claim', JSON.stringify({ code }));
-      put({ token: r.token, rev: 0, sent: [] });
-      return r.data;
-    },
+    claim,
     pair: () => call('POST', '/pair'),
     async unlink() {
       await call('DELETE', '/device');

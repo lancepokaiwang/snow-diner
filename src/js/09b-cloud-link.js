@@ -5,7 +5,7 @@
    rev 以記憶體為準，同一瀏覽器的另一個分頁上傳後，這頁也會收到 409。
    sent 是送出後還沒確認結果的紀錄 [存檔時間, 內容指紋] */
 const LINK_KEY = 'snow-diner-link-v1';
-function makeCloudLink({ api, load, store, fetch, now, defer }) {
+function makeCloudLink({ api, load, store, fetch, now, defer, newToken }) {
   const raw = load();
   let me =
       raw && typeof raw.token === 'string' && raw.token && Number.isInteger(raw.rev)
@@ -14,7 +14,8 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
     onData = null,
     onErr = null,
     lastGet = -Infinity,
-    writes = 0;
+    writes = 0,
+    pend = null; // 送出後還不知道結果的領取 {code, token}
   // 別的分頁可能已經解除或換了新連接，那時只改自己的記憶體，不動儲存的資料
   const put = (v) => {
     const same = !me || load()?.token === me.token;
@@ -24,8 +25,8 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
   const isMine = (t) => me.sent.some((q) => q[0] === t);
   async function call(method, path, body, opt = {}) {
     const headers = {},
-      token = me?.token;
-    if (me) headers.Authorization = 'Bearer ' + me.token;
+      token = opt.token || me?.token;
+    if (token) headers.Authorization = 'Bearer ' + token;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (opt.rev !== undefined) headers['If-Match'] = String(opt.rev);
     const o = { method, headers, cache: 'no-store' };
@@ -97,6 +98,41 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
       }
     }
   }
+  /* 用自帶的金鑰問伺服器：剛才的領取到底有沒有成功 */
+  async function claimed() {
+    try {
+      return await call('GET', '/save', undefined, { token: pend.token });
+    } catch (e) {
+      if (e.status !== 401) throw e;
+      pend = null;
+      return null;
+    }
+  }
+  async function claim(code) {
+    const key = code.toUpperCase().replace(/[\s-]/g, '');
+    let r = null;
+    if (pend && pend.key === key) r = await claimed();
+    else if (pend) {
+      // 換了短碼：上次若其實領到了，先解除，避免留下沒人用的裝置
+      await call('DELETE', '/device', undefined, { token: pend.token }).catch((e) => {
+        if (e.status !== 401) throw e;
+      });
+      pend = null;
+    }
+    if (!r) {
+      pend = { key, token: newToken() };
+      try {
+        r = await call('POST', '/pair/claim', JSON.stringify({ code, token: pend.token }));
+      } catch (e) {
+        if (e.status && e.status < 500) pend = null;
+        else r = await claimed();
+        if (!r) throw e;
+      }
+    }
+    put({ token: r.token || pend.token, rev: 0, sent: [] });
+    pend = null;
+    return r.data;
+  }
   return {
     lazy: true,
     linked: () => !!me,
@@ -115,11 +151,7 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
       const r = await call('POST', '/save', JSON.stringify(save));
       put({ token: r.token, rev: r.rev, sent: [] });
     },
-    async claim(code) {
-      const r = await call('POST', '/pair/claim', JSON.stringify({ code }));
-      put({ token: r.token, rev: 0, sent: [] });
-      return r.data;
-    },
+    claim,
     pair: () => call('POST', '/pair'),
     async unlink() {
       await call('DELETE', '/device');

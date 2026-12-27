@@ -148,12 +148,14 @@ const ROUTES = {
   async 'POST /pair/claim'(request, env, now) {
     await limit(request, env, 'claim');
     const bad = () => new Fail(404, 'bad_code');
-    let code;
+    let code, token;
     try {
-      code = JSON.parse(await readBody(request)).code;
+      ({ code, token = newToken() } = JSON.parse(await readBody(request)));
     } catch (e) {
       throw e instanceof Fail ? e : bad();
     }
+    // 裝置可以自帶金鑰，回應遺失時才能用它確認這次領取有沒有成功
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw new Fail(400, 'bad_token');
     if (typeof code !== 'string') throw bad();
     code = code.toUpperCase().replace(/[\s-]/g, '');
     if (code.length !== 8) throw bad();
@@ -169,7 +171,6 @@ const ROUTES = {
     const used = await env.DB.prepare('DELETE FROM pairs WHERE code_hash = ? AND expires > ? RETURNING save_id').bind(hash, now).first();
     const row = used && (await current(env, used.save_id));
     if (!row) throw bad();
-    const token = newToken();
     await env.DB.prepare('INSERT INTO devices (token_hash, save_id) VALUES (?, ?)')
       .bind(await sha(token), used.save_id)
       .run();
