@@ -157,21 +157,23 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 ## 8. 待辦
 
-### A. 跨裝置同步（程式已完成，尚未部署）
+### A. 跨裝置同步（已部署）
 
 採用 Cloudflare Workers ＋ D1 ＋配對碼。設計與取捨見 `docs/superpowers/specs/2026-12-27-cloud-sync-design.md`。
 
-- 有 `window.claude` 時走 Claude 平台的同步；否則用 `01-settings.js` 的 `CLOUD_API`。它目前只在 `localhost` 有值，部署後要填正式網址；空字串代表不提供雲端同步。
+- 有 `window.claude` 時走 Claude 平台的同步；否則用 `01-settings.js` 的 `CLOUD_API`。`localhost` 連本機伺服器，其他連正式伺服器 `https://snow-diner-sync.lancepokaiwang.workers.dev`；空字串代表不提供雲端同步。
 - 玩家按「開始雲端同步」才會建立雲端存檔，沒連接就不送任何請求。
 - 自架同步只在打烊、一局結束、回標題、離開頁面時上傳（`flushCloud()`）。新增其他重要節點時，在 `save()` 之後呼叫它。
 - 每台裝置各有一把金鑰，伺服器只存雜湊。所有裝置的資料都遺失就救不回來。
 - 測試：`server/test/`、`tests/link.test.mjs`、`tests/test_cloud_link.py`、`tests/test_save_size.py`（最大存檔約 7.5 KB，上限 60,000 位元組）。
 
+2026-12-27 在正式環境確認過：完整端點流程、兩台模擬裝置配對與接續、CORS、限流（近似值，累積一段才會擋）、每週清理的排程已設定。
+
 還沒做：
 
-- 部署（需要使用者的 Cloudflare 帳號），步驟見 `server/README.md`。
-- 確認免費版能不能用限流綁定 `RL`。只在本機模擬過；不能用就從 `wrangler.jsonc` 移除，伺服器會略過限流。
 - 真機驗證：手機鎖定螢幕或關閉分頁時，上傳是否送達。沒送達時，下次開啟會補傳。
+- 確認每週清理真的有執行（只在本機觸發過）。
+- 部署由電腦執行 `npx wrangler deploy`。不要在 Cloudflare 後台連接 GitHub 儲存庫，否則每次推送都會另外部署一份遊戲複本。
 
 ### B. 公開到自己的網站前
 
@@ -179,13 +181,11 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 
 網址是 https://lancepokaiwang.github.io/snow-diner/ ，推送到 `main` 後由 `.github/workflows/pages.yml` 建置並發布 `dist/`。換網址時，要一起改 `build.mjs` 的 `SITE`。
 
-雲端同步尚未部署，公開版的 `CLOUD_API` 是空字串，玩家用存檔碼換裝置。
-
 ### C. 還沒驗證過的項目
 
 - 真實 iPhone／Android 的操作手感、效能、安全區域與音訊。
 - 真實電腦 GPU 上的順暢度。開發環境只有軟體渲染，量不出實際 FPS。
-- 真實的雲端同步。Claude 版只用模擬的雲端測過；自架版的伺服器在本機 wrangler 上跑過，遊戲端用假伺服器測過，兩者還沒在正式環境一起跑過。
+- 真實的雲端同步。Claude 版只用模擬的雲端測過；自架版在正式伺服器上用兩台模擬裝置跑過，還沒用真實手機試過。
 - 音樂與音效的聽感，只量過音量與選曲。
 - 真人遊玩的難度，數據全部來自機器人。
 

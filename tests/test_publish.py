@@ -26,6 +26,7 @@ with sync_playwright() as p:
         for h in pg.eval_on_selector_all('link[rel~=icon],link[rel=apple-touch-icon]', 'e=>e.map(x=>x.href)'):
             assert (DIST / h[len(base):]).is_file(), h
         assert pg.locator('link[rel~=icon]').count() and pg.locator('link[rel=apple-touch-icon]').count()
+        # 沒按「開始雲端同步」之前，連同步伺服器都不可以連
         assert out == [] and miss == [], (out, miss)
         return pg.evaluate('typeof window.__game')
     assert visit('https://someone.github.io/snow-diner/') == 'undefined'; print('正式網域沒有測試入口')

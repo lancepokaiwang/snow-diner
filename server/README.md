@@ -16,12 +16,14 @@ node test/smoke.mjs  # 另開視窗，對執行中的伺服器走一遍
 
 ## 部署
 
-1. 註冊 Cloudflare，在自己的終端機執行 `npx wrangler login`。不要把密碼或金鑰貼給 AI。
+已部署到 `https://snow-diner-sync.lancepokaiwang.workers.dev`。程式有修改時，跑完 `npm test` 後執行第 5 和第 7 步。以下是從頭部署的步驟。
+
+1. 註冊 Cloudflare，在自己的終端機執行 `npx wrangler login`。不要把密碼或金鑰貼給 AI。`workers.dev` 子網域預設可能取自信箱名稱，而且會公開，部署前先改掉。
 2. `npx wrangler d1 create snow-diner`，把得到的 `database_id` 填進 `wrangler.jsonc`。
 3. `npx wrangler d1 execute snow-diner --remote --file schema.sql`
 4. 把正式網站的來源填進 `ORIGINS`，例如 `https://帳號.github.io`（不含路徑）。
 5. `npx wrangler deploy`。若免費方案不接受 `ratelimits`，刪掉該設定再部署。
 6. 把得到的網址填進 `src/js/01-settings.js` 的 `CLOUD_API`，重新建置遊戲。
-7. `node test/smoke.mjs https://得到的網址` 確認正常，結束時會刪除測試存檔。
+7. 新子網域的 HTTPS 憑證可能要等幾分鐘。`node test/smoke.mjs https://得到的網址` 確認正常，結束時會刪除測試存檔。
 
 公開遊戲前，先完成 `HANDOFF.md` 第 8 節 B，尤其是 `window.__game` 的 `eval`。
