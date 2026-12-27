@@ -1903,6 +1903,7 @@ const LANG={en:[["雪原食堂","Snowfield Diner"],
 ["配對碼錯誤或已過期","That code is wrong or has expired"],
 ["連接的裝置太多，請先解除一台","Too many devices connected. Disconnect one first"],
 ["連線失敗，請稍後再試","Couldn't connect. Try again later"],
+["今天的新存檔已達上限，請明天再試","No more new cloud saves today. Try again tomorrow"],
 ["試太多次了，請稍後再試","Too many attempts. Try again later"],
 ["雲端同步：尚未開始","Cloud sync: not started"],
 ["存檔太大，無法同步，請改用存檔碼","Your save is too large to sync. Use a save code"],
@@ -5298,6 +5299,7 @@ let CL = null,
   cloudLink = null, // 自架同步的連線物件；Claude 平台或無法使用時是 null
   known = false, // 是否成功下載過，用來分辨「雲端是空的」與「還不知道」
   again = false, // 上傳途中又遇到上傳時機
+  linkGen = 0, // 連接或解除時加一，讓先前還沒回來的上傳結果作廢
   retryN = 0,
   retryT = 0;
 const RETRY = [30, 120, 600];
@@ -5404,8 +5406,15 @@ const sig = (b) => {
   for (const c of stable([b.free, b.run])) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
   return h;
 };
+/* 這台的進度已經和雲端的 c 對齊。h 是存檔的來歷（最近的存檔時間），用來認出「雲端那份是接著這台玩下去的」 */
+const settle = (c) => {
+  CL.synced = c.t;
+  if (!cdoc?.lazy) return;
+  CL.h = [...(c.h || []), c.t].slice(-100);
+  cdoc.accept(c.rev);
+};
 const takeOver = () => {
-  if (cloud && CL) CL.synced = cloud.t;
+  if (cloud && CL) settle(cloud);
   lastPush = 0;
 };
 function initCL() {
@@ -5473,24 +5482,32 @@ async function push(leaving) {
   if (!cdoc || pushing || cState === 'old' || !CL.dirty || (cloud && cloud.t !== CL.synced)) return;
   const b = bundle();
   b.t = Math.max(Date.now(), (cloud?.t || 0) + 1);
+  if (cdoc.lazy) {
+    b.t = Math.max(b.t, CL.synced + 1);
+    b.h = CL.h || [];
+  }
   pushing = true;
   const pl = CL.play,
-    lazy = !!cdoc.lazy;
+    lazy = !!cdoc.lazy,
+    gen = linkGen;
   let ok = false;
   again = false;
   CL.dirty = CL.play = false;
   lastPush = Date.now();
   setCloud('busy');
   try {
-    await (lazy ? cdoc.set(b, { keepalive: !!leaving }) : cdoc.set(b));
+    await (lazy ? cdoc.set(b, { sig: sig(b) }) : cdoc.set(b));
+    if (gen !== linkGen) return;
     ok = true;
     retryN = 0;
     cloud = b;
     CL.synced = b.t;
+    if (lazy) CL.h = [...b.h, b.t].slice(-100);
     CL.sig = sig(b);
     saveCL();
     setCloud('ok');
   } catch (e) {
+    if (gen !== linkGen) return;
     CL.dirty = true;
     CL.play = CL.play || pl;
     saveCL();
@@ -5519,7 +5536,7 @@ function adopt(b) {
 }
 function pull(b) {
   adopt(b);
-  CL.synced = b.t;
+  settle(b);
   CL.sig = sig(b);
   CL.play = false;
   CL.dirty = JSON.stringify(mergeMeta(b.meta, META)) !== JSON.stringify(mergeMeta(b.meta, b.meta));
@@ -5528,6 +5545,11 @@ function pull(b) {
   if (CL.dirty) queuePush();
   sfx('load');
   toast('已載入雲端進度');
+}
+function tellNewer() {
+  if (told === cloud.t) return;
+  told = cloud.t;
+  toast('雲端有另一份進度，回標題可以選擇');
 }
 function reconcile() {
   if (pushing && cdoc?.lazy && CL.dirty) again = true;
@@ -5538,6 +5560,7 @@ function reconcile() {
     return;
   }
   if (cloud.t === CL.synced) {
+    if (cloud.rev) settle(cloud);
     if (CL.dirty && (!cdoc.lazy || onTitle)) queuePush();
     if (cState !== 'err') setCloud('ok');
     return;
@@ -5545,6 +5568,10 @@ function reconcile() {
   const mine = bundle();
   if (!CL.dirty || !CL.play || !hasProg(mine)) {
     if (onTitle) pull(cloud);
+    else if (cdoc.lazy) {
+      setCloud('conflict');
+      tellNewer();
+    }
     return;
   }
   if (CL.sig && sig(cloud) === CL.sig) {
@@ -5552,7 +5579,7 @@ function reconcile() {
     try {
       localStorage.setItem(MKEY, JSON.stringify(META));
     } catch (e) {}
-    CL.synced = cloud.t;
+    settle(cloud);
     saveCL();
     setCloud('ok');
     queuePush();
@@ -5561,10 +5588,7 @@ function reconcile() {
   setCloud('conflict');
   if (onTitle) {
     if (!anyModal()) askSave(mine);
-  } else if (told !== cloud.t) {
-    told = cloud.t;
-    toast('雲端有另一份進度，回標題可以選擇');
-  }
+  } else tellNewer();
 }
 const when = (t) =>
   new Date(t).toLocaleString(CFG.lang === 'zh' ? 'zh-TW' : 'en-US', {
@@ -5588,6 +5612,7 @@ function askSave(mine) {
       'pill big sky',
       () => {
         closeAll();
+        if (cloud?.t !== c.t) return reconcile(); // 詢問期間雲端又更新了，重新詢問
         pull(c);
       },
     ],
@@ -5596,8 +5621,9 @@ function askSave(mine) {
       'pill big go',
       () => {
         closeAll();
+        if (cloud?.t !== c.t) return reconcile();
         META = mergeMeta(META, c.meta);
-        CL.synced = c.t;
+        settle(c);
         CL.dirty = true;
         saveMeta();
         saveCL();
@@ -5616,22 +5642,29 @@ function onCloud(q) {
     return;
   }
   const b = raw ? vet(JSON.parse(JSON.stringify(raw))) : null;
-  if (b && cloud && b.t < cloud.t) return;
+  // 自架版有版本號，不靠時間判斷新舊，避免裝置時鐘不準時漏掉別台的進度
+  if (b && cloud && b.t < cloud.t && !cdoc.lazy) return;
+  if (b && cdoc.lazy) b.rev = q.metadata.rev;
   cloud = b;
   known = true;
   retryN = 0;
   // 這份是自己先前送出、只是沒收到回應的，不算別台的新進度
   if (b && q.metadata?.mine) {
-    CL.synced = b.t;
+    settle(b);
     CL.sig = sig(b);
     saveCL();
+  } else if (b && cdoc.lazy) {
+    // 上次離開時其實有送達，別台又接著玩下去：這台沒有更新的內容，直接載入，不必詢問
+    const now = sig(bundle());
+    if (q.metadata.sent.some(([t, g]) => g === now && (b.h || []).includes(t))) CL.play = false;
   }
   if (cState === 'connect' || cState === 'err') setCloud('ok');
   reconcile();
 }
 function attachCloud() {
   cdoc = cloudLink;
-  known = false;
+  linkGen++;
+  known = pushing = false;
   retryN = 0;
   setCloud('connect');
   cdoc.onSnapshot(onCloud, (e) => {
@@ -5649,9 +5682,11 @@ function detachCloud() {
   clearTimeout(retryT);
   pushT = 0;
   cdoc = cloud = null;
-  known = again = false;
+  linkGen++;
+  known = again = pushing = false;
   CL.synced = 0;
   delete CL.sig;
+  delete CL.h;
   CL.dirty = CL.play = hasProg(bundle());
   saveCL();
   setCloud('none');
@@ -5788,27 +5823,38 @@ $('codeLoad').onclick = async () => {
 /* ==== 09b-cloud-link.js ==== */
 /* ---------- 自架同步的連線物件 ----------
    介面與 Claude 平台的文件物件相同（set、onSnapshot），讓 09 的合併與衝突流程共用。
-   rev 只記在記憶體裡：同一瀏覽器的另一個分頁上傳後，這頁才會收到 409，而不是悄悄蓋掉對方 */
+   rev 是「已經處理過」的雲端版本，不是「看過」的版本：下載到或 409 收到的新版本，要等 09 呼叫 accept()
+   才算數。這樣不論下載失敗、離開頁面或時鐘不準，伺服器都會擋下可能蓋掉別台進度的上傳。
+   rev 以記憶體為準，同一瀏覽器的另一個分頁上傳後，這頁也會收到 409。
+   sent 是送出後還沒確認結果的紀錄 [存檔時間, 內容指紋] */
 const LINK_KEY = 'snow-diner-link-v1';
 function makeCloudLink({ api, load, store, fetch, now, defer }) {
   const raw = load();
   let me =
       raw && typeof raw.token === 'string' && raw.token && Number.isInteger(raw.rev)
-        ? { token: raw.token, rev: raw.rev, sent: Array.isArray(raw.sent) ? raw.sent : [] }
+        ? { token: raw.token, rev: raw.rev, sent: Array.isArray(raw.sent) ? raw.sent.filter(Array.isArray) : [] }
         : null,
     onData = null,
     onErr = null,
     lastGet = -Infinity,
     writes = 0;
-  const put = (v) => store((me = v));
+  // 別的分頁可能已經解除或換了新連接，那時只改自己的記憶體，不動儲存的資料
+  const put = (v) => {
+    const same = !me || load()?.token === me.token;
+    me = v;
+    if (same) store(v);
+  };
+  const isMine = (t) => me.sent.some((q) => q[0] === t);
   async function call(method, path, body, opt = {}) {
-    const headers = {};
+    const headers = {},
+      token = me?.token;
     if (me) headers.Authorization = 'Bearer ' + me.token;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (opt.rev !== undefined) headers['If-Match'] = String(opt.rev);
     const o = { method, headers, cache: 'no-store' };
     if (body !== undefined) o.body = body;
     if (opt.keepalive) o.keepalive = true;
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) o.signal = AbortSignal.timeout(20000);
     let r,
       data = null;
     try {
@@ -5819,18 +5865,24 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
     }
     if (r.ok) return data;
     const e = Object.assign(new Error('http ' + r.status), { status: r.status, code: data?.error || '', data });
-    if (r.status === 401 && me) {
+    if (r.status === 401 && me && me.token === token) {
       put(null);
       e.gone = true;
       defer(() => onErr?.(e));
     }
     throw e;
   }
-  const give = (data, mine) => onData?.({ exists: true, data: () => data, metadata: { fromCache: false, mine } });
+  const give = (r, mine) =>
+    onData?.({
+      exists: true,
+      data: () => r.data,
+      metadata: { fromCache: false, mine, rev: r.rev, sent: me ? me.sent : [] },
+    });
   async function refresh(force) {
     if (!me || (!force && now() - lastGet < 30000)) return;
     lastGet = now();
-    const w = writes;
+    const w = writes,
+      token = me.token;
     let r;
     try {
       r = await call('GET', '/save');
@@ -5838,32 +5890,32 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
       if (!e.gone) defer(() => onErr?.(e));
       return;
     }
-    if (!me || w !== writes) return;
-    const mine = me.sent.includes(r.data.t);
-    put({ ...me, rev: r.rev, sent: [] });
-    give(r.data, mine);
+    if (me?.token !== token || w !== writes) return;
+    give(r, isMine(r.data.t));
   }
-  async function set(save, { keepalive = false } = {}) {
+  async function set(save, { sig = 0 } = {}) {
     if (!me) throw Object.assign(new Error('unlinked'), { status: 401, code: '' });
     writes++;
-    const body = JSON.stringify(save),
-      opt = { keepalive: keepalive && new TextEncoder().encode(body).length <= 60000 };
-    put({ ...me, sent: [...me.sent, save.t].slice(-20) });
+    const token = me.token,
+      body = JSON.stringify(save),
+      keepalive = new TextEncoder().encode(body).length <= 60000;
+    put({ ...me, sent: [...me.sent, [save.t, sig]].slice(-20) });
     for (let again = false; ; again = true) {
       try {
-        const r = await call('PUT', '/save', body, { ...opt, rev: me.rev });
-        if (me) put({ ...me, rev: r.rev, sent: [] });
+        const r = await call('PUT', '/save', body, { keepalive, rev: me.rev });
+        if (me?.token === token) put({ ...me, rev: r.rev, sent: [] });
         writes++;
         return;
       } catch (e) {
-        if (e.status !== 409 || !me) throw e;
+        if (e.status !== 409 || me?.token !== token) throw e;
         const c = e.data;
         // 雲端那份是自己先前送出、只是沒收到回應的，換上新版本重送一次
-        const mine = me.sent.includes(c.data.t);
-        put({ ...me, rev: c.rev, sent: mine && !again ? me.sent : [] });
-        if (mine && !again) continue;
+        if (isMine(c.data.t) && !again) {
+          put({ ...me, rev: c.rev });
+          continue;
+        }
         writes++;
-        defer(() => give(c.data, false));
+        defer(() => me?.token === token && give(c, false));
         throw e;
       }
     }
@@ -5873,6 +5925,10 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
     linked: () => !!me,
     set,
     refresh,
+    /* 玩家的進度已經和這個雲端版本對齊，之後可以在它上面繼續上傳 */
+    accept(rev) {
+      if (me && Number.isInteger(rev)) put({ ...me, rev, sent: [] });
+    },
     onSnapshot(cb, err) {
       onData = cb;
       onErr = err;
@@ -5884,7 +5940,7 @@ function makeCloudLink({ api, load, store, fetch, now, defer }) {
     },
     async claim(code) {
       const r = await call('POST', '/pair/claim', JSON.stringify({ code }));
-      put({ token: r.token, rev: r.rev, sent: [] });
+      put({ token: r.token, rev: 0, sent: [] });
       return r.data;
     },
     pair: () => call('POST', '/pair'),
@@ -5920,7 +5976,11 @@ function resetCloudUI() {
   renderCloudUI();
 }
 const cloudFail = (e) =>
-  ({ bad_code: '配對碼錯誤或已過期', device_limit: '連接的裝置太多，請先解除一台' })[e.code] ||
+  ({
+    bad_code: '配對碼錯誤或已過期',
+    device_limit: '連接的裝置太多，請先解除一台',
+    daily_limit: '今天的新存檔已達上限，請明天再試',
+  })[e.code] ||
   { 404: '配對碼錯誤或已過期', 409: '連接的裝置太多，請先解除一台', 429: '試太多次了，請稍後再試' }[e.status] ||
   '連線失敗，請稍後再試';
 /* 請求期間停用整塊按鈕，連點只會送出一次 */
@@ -5956,6 +6016,7 @@ $('cloudStart').onclick = () =>
     // 建立時已經上傳過，直接視為已同步
     cloud = b;
     CL.synced = b.t;
+    CL.h = [b.t];
     CL.sig = sig(b);
     saveCL();
     attachCloud();
@@ -5972,6 +6033,7 @@ $('pairGo').onclick = () =>
     cloud = null;
     CL.synced = 0;
     delete CL.sig;
+    delete CL.h;
     CL.dirty = CL.play = hasProg(bundle());
     saveCL();
     attachCloud();

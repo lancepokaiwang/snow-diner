@@ -13,6 +13,7 @@ let CL = null,
   cloudLink = null, // 自架同步的連線物件；Claude 平台或無法使用時是 null
   known = false, // 是否成功下載過，用來分辨「雲端是空的」與「還不知道」
   again = false, // 上傳途中又遇到上傳時機
+  linkGen = 0, // 連接或解除時加一，讓先前還沒回來的上傳結果作廢
   retryN = 0,
   retryT = 0;
 const RETRY = [30, 120, 600];
@@ -119,8 +120,15 @@ const sig = (b) => {
   for (const c of stable([b.free, b.run])) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
   return h;
 };
+/* 這台的進度已經和雲端的 c 對齊。h 是存檔的來歷（最近的存檔時間），用來認出「雲端那份是接著這台玩下去的」 */
+const settle = (c) => {
+  CL.synced = c.t;
+  if (!cdoc?.lazy) return;
+  CL.h = [...(c.h || []), c.t].slice(-100);
+  cdoc.accept(c.rev);
+};
 const takeOver = () => {
-  if (cloud && CL) CL.synced = cloud.t;
+  if (cloud && CL) settle(cloud);
   lastPush = 0;
 };
 function initCL() {
@@ -188,24 +196,32 @@ async function push(leaving) {
   if (!cdoc || pushing || cState === 'old' || !CL.dirty || (cloud && cloud.t !== CL.synced)) return;
   const b = bundle();
   b.t = Math.max(Date.now(), (cloud?.t || 0) + 1);
+  if (cdoc.lazy) {
+    b.t = Math.max(b.t, CL.synced + 1);
+    b.h = CL.h || [];
+  }
   pushing = true;
   const pl = CL.play,
-    lazy = !!cdoc.lazy;
+    lazy = !!cdoc.lazy,
+    gen = linkGen;
   let ok = false;
   again = false;
   CL.dirty = CL.play = false;
   lastPush = Date.now();
   setCloud('busy');
   try {
-    await (lazy ? cdoc.set(b, { keepalive: !!leaving }) : cdoc.set(b));
+    await (lazy ? cdoc.set(b, { sig: sig(b) }) : cdoc.set(b));
+    if (gen !== linkGen) return;
     ok = true;
     retryN = 0;
     cloud = b;
     CL.synced = b.t;
+    if (lazy) CL.h = [...b.h, b.t].slice(-100);
     CL.sig = sig(b);
     saveCL();
     setCloud('ok');
   } catch (e) {
+    if (gen !== linkGen) return;
     CL.dirty = true;
     CL.play = CL.play || pl;
     saveCL();
@@ -234,7 +250,7 @@ function adopt(b) {
 }
 function pull(b) {
   adopt(b);
-  CL.synced = b.t;
+  settle(b);
   CL.sig = sig(b);
   CL.play = false;
   CL.dirty = JSON.stringify(mergeMeta(b.meta, META)) !== JSON.stringify(mergeMeta(b.meta, b.meta));
@@ -243,6 +259,11 @@ function pull(b) {
   if (CL.dirty) queuePush();
   sfx('load');
   toast('已載入雲端進度');
+}
+function tellNewer() {
+  if (told === cloud.t) return;
+  told = cloud.t;
+  toast('雲端有另一份進度，回標題可以選擇');
 }
 function reconcile() {
   if (pushing && cdoc?.lazy && CL.dirty) again = true;
@@ -253,6 +274,7 @@ function reconcile() {
     return;
   }
   if (cloud.t === CL.synced) {
+    if (cloud.rev) settle(cloud);
     if (CL.dirty && (!cdoc.lazy || onTitle)) queuePush();
     if (cState !== 'err') setCloud('ok');
     return;
@@ -260,6 +282,10 @@ function reconcile() {
   const mine = bundle();
   if (!CL.dirty || !CL.play || !hasProg(mine)) {
     if (onTitle) pull(cloud);
+    else if (cdoc.lazy) {
+      setCloud('conflict');
+      tellNewer();
+    }
     return;
   }
   if (CL.sig && sig(cloud) === CL.sig) {
@@ -267,7 +293,7 @@ function reconcile() {
     try {
       localStorage.setItem(MKEY, JSON.stringify(META));
     } catch (e) {}
-    CL.synced = cloud.t;
+    settle(cloud);
     saveCL();
     setCloud('ok');
     queuePush();
@@ -276,10 +302,7 @@ function reconcile() {
   setCloud('conflict');
   if (onTitle) {
     if (!anyModal()) askSave(mine);
-  } else if (told !== cloud.t) {
-    told = cloud.t;
-    toast('雲端有另一份進度，回標題可以選擇');
-  }
+  } else tellNewer();
 }
 const when = (t) =>
   new Date(t).toLocaleString(CFG.lang === 'zh' ? 'zh-TW' : 'en-US', {
@@ -303,6 +326,7 @@ function askSave(mine) {
       'pill big sky',
       () => {
         closeAll();
+        if (cloud?.t !== c.t) return reconcile(); // 詢問期間雲端又更新了，重新詢問
         pull(c);
       },
     ],
@@ -311,8 +335,9 @@ function askSave(mine) {
       'pill big go',
       () => {
         closeAll();
+        if (cloud?.t !== c.t) return reconcile();
         META = mergeMeta(META, c.meta);
-        CL.synced = c.t;
+        settle(c);
         CL.dirty = true;
         saveMeta();
         saveCL();
@@ -331,22 +356,29 @@ function onCloud(q) {
     return;
   }
   const b = raw ? vet(JSON.parse(JSON.stringify(raw))) : null;
-  if (b && cloud && b.t < cloud.t) return;
+  // 自架版有版本號，不靠時間判斷新舊，避免裝置時鐘不準時漏掉別台的進度
+  if (b && cloud && b.t < cloud.t && !cdoc.lazy) return;
+  if (b && cdoc.lazy) b.rev = q.metadata.rev;
   cloud = b;
   known = true;
   retryN = 0;
   // 這份是自己先前送出、只是沒收到回應的，不算別台的新進度
   if (b && q.metadata?.mine) {
-    CL.synced = b.t;
+    settle(b);
     CL.sig = sig(b);
     saveCL();
+  } else if (b && cdoc.lazy) {
+    // 上次離開時其實有送達，別台又接著玩下去：這台沒有更新的內容，直接載入，不必詢問
+    const now = sig(bundle());
+    if (q.metadata.sent.some(([t, g]) => g === now && (b.h || []).includes(t))) CL.play = false;
   }
   if (cState === 'connect' || cState === 'err') setCloud('ok');
   reconcile();
 }
 function attachCloud() {
   cdoc = cloudLink;
-  known = false;
+  linkGen++;
+  known = pushing = false;
   retryN = 0;
   setCloud('connect');
   cdoc.onSnapshot(onCloud, (e) => {
@@ -364,9 +396,11 @@ function detachCloud() {
   clearTimeout(retryT);
   pushT = 0;
   cdoc = cloud = null;
-  known = again = false;
+  linkGen++;
+  known = again = pushing = false;
   CL.synced = 0;
   delete CL.sig;
+  delete CL.h;
   CL.dirty = CL.play = hasProg(bundle());
   saveCL();
   setCloud('none');

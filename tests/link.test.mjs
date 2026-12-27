@@ -20,7 +20,7 @@ function setup(link = null, shared) {
     defer: (f) => env.deferred.push(f),
     fetch: async (url, o) => {
       env.calls.push({ url, ...o, sent: st.link && [...(st.link.sent || [])] });
-      const r = env.plan.shift();
+      const r = await env.plan.shift();
       if (!r) throw new Error('沒有安排回應：' + o.method + ' ' + url);
       if (r === 'drop') throw new TypeError('Failed to fetch');
       return { status: r[0], ok: r[0] < 300, json: async () => JSON.parse(JSON.stringify(r[1])) };
@@ -55,7 +55,7 @@ test('上傳帶金鑰與版本，金鑰不在網址', async () => {
   assert.equal(c.headers.Authorization, 'Bearer tok');
   assert.equal(c.headers['If-Match'], '1');
   assert.ok(!c.url.includes('tok'));
-  same(c.sent, [5]);
+  same(c.sent, [[5, 0]]);
   same(e.st.link, L(2));
 });
 
@@ -65,7 +65,7 @@ test('回應遺失後重試，不當成衝突', async () => {
   e.plan.push('drop', 'drop', [409, { error: 'conflict', rev: 2, data: save(10) }], [200, { rev: 3 }]);
   await assert.rejects(e.link.set(save(10)), (x) => x.status === 0);
   await assert.rejects(e.link.set(save(20)));
-  same(e.st.link.sent, [10, 20]);
+  same(e.st.link.sent, [[10, 0], [20, 0]]);
   await e.link.set(save(30));
   assert.equal(e.calls.at(-1).headers['If-Match'], '2');
   same(e.st.link, L(3));
@@ -82,26 +82,29 @@ test('真正的衝突：失敗，稍後才通知', async () => {
   e.flush();
   assert.equal(e.snaps.length, 2);
   const q = e.snaps[1];
-  same([q.exists, q.data(), q.metadata], [true, save(99), { fromCache: false, mine: false }]);
+  same([q.exists, q.data(), q.metadata], [true, save(99), { fromCache: false, mine: false, rev: 4, sent: [[10, 0]] }]);
+  // 還沒處理的版本不可承認，否則下次上傳會蓋掉對方
+  assert.equal(e.st.link.rev, 1);
+  e.link.accept(4);
   same(e.st.link, L(4));
 });
 
 test('重送又遇到 409 就不再重送', async () => {
-  const e = setup(L(1, [10]));
+  const e = setup(L(1, [[10, 0]]));
   e.plan.push([409, { rev: 2, data: save(10) }], [409, { rev: 3, data: save(77) }]);
   await assert.rejects(e.link.set(save(20)), (x) => x.status === 409);
   assert.equal(e.calls.length, 2);
-  assert.equal(e.st.link.rev, 3);
+  assert.equal(e.st.link.rev, 2);
 });
 
 test('下載時認出自己送過的存檔', async () => {
-  const e = setup(L(1, [10, 20]));
+  const e = setup(L(1, [[10, 0], [20, 0]]));
   await e.listen([200, { rev: 2, data: save(20) }]);
   assert.equal(e.snaps[0].metadata.mine, true);
-  same(e.st.link, L(2));
-  const f = setup(L(1, [10]));
+  const f = setup(L(1, [[10, 0]]));
   await f.listen([200, { rev: 2, data: save(11) }]);
   assert.equal(f.snaps[0].metadata.mine, false);
+  same(f.st.link, L(1, [[10, 0]]));
 });
 
 test('未確認的紀錄最多 20 筆，保留最新', async () => {
@@ -110,7 +113,7 @@ test('未確認的紀錄最多 20 筆，保留最新', async () => {
     e.plan.push('drop');
     await assert.rejects(e.link.set(save(t)));
   }
-  same(e.st.link.sent, Array.from({ length: 20 }, (_, i) => i + 6));
+  same(e.st.link.sent, Array.from({ length: 20 }, (_, i) => [i + 6, 0]));
 });
 
 test('401 會解除連接並通知', async () => {
@@ -163,13 +166,13 @@ test('下載至少間隔 30 秒，可強制', async () => {
   assert.equal(e.calls.length, 3);
 });
 
-test('內容不超過 60,000 位元組才用 keepalive', async () => {
+test('內容不超過 60,000 位元組就用 keepalive', async () => {
   const e = setup(L());
   e.plan.push([200, { rev: 2 }], [200, { rev: 3 }], [200, { rev: 4 }]);
-  await e.link.set(save(1), { keepalive: true });
-  await e.link.set({ ...save(2), x: '雪'.repeat(20000) }, { keepalive: true });
+  await e.link.set(save(1));
+  await e.link.set({ ...save(2), x: '雪'.repeat(20000) });
   await e.link.set(save(3));
-  same(e.calls.map((c) => !!c.keepalive), [true, false, false]);
+  same(e.calls.map((c) => !!c.keepalive), [true, false, true]);
 });
 
 test('領取、產生短碼、解除與刪除', async () => {
@@ -178,6 +181,8 @@ test('領取、產生短碼、解除與刪除', async () => {
   await assert.rejects(e.link.claim('x'), (x) => x.status === 404 && x.code === 'bad_code');
   assert.equal(e.st.link, null);
   same(await e.link.claim('abcd-efgh'), save(3));
+  same(e.st.link, L(0)); // 領取的存檔還沒處理，版本要等 accept
+  e.link.accept(7);
   same(e.st.link, L(7));
   e.plan.push([201, { code: 'ABCDEFGH', expires: 9 }], 'drop', [204], [204]);
   same(await e.link.pair(), { code: 'ABCDEFGH', expires: 9 });
@@ -202,4 +207,33 @@ test('下載途中若有上傳，丟掉過時的下載結果', async () => {
   await Promise.all([g, s]);
   assert.equal(e.st.link.rev, 2);
   assert.equal(e.snaps.length, 1);
+});
+
+test('記下每次送出的內容指紋', async () => {
+  const e = setup(L());
+  e.plan.push('drop');
+  await assert.rejects(e.link.set(save(5), { sig: 77 }));
+  same(e.st.link.sent, [[5, 77]]);
+});
+
+test('解除連接後，遲到的上傳結果不影響新的連接', async () => {
+  const e = setup(L());
+  let late;
+  e.plan.push(new Promise((r) => (late = r)), [204], [200, { token: 'new', rev: 3, data: save(1) }]);
+  const old = e.link.set(save(5)).catch(() => {});
+  await e.link.unlink();
+  await e.link.claim('x');
+  e.link.accept(3);
+  late([200, { rev: 2 }]);
+  await old;
+  same(e.st.link, { token: 'new', rev: 3, sent: [] });
+});
+
+test('別的分頁換了新連接時，舊分頁的 401 不會刪掉它', async () => {
+  const e = setup(L());
+  e.st.link = { token: 'new', rev: 1, sent: [] };
+  e.plan.push([401, {}]);
+  await assert.rejects(e.link.set(save(5)));
+  same(e.st.link, { token: 'new', rev: 1, sent: [] });
+  assert.equal(e.link.linked(), false);
 });

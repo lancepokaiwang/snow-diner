@@ -8,7 +8,7 @@ ONLY = sys.argv[1] if len(sys.argv) > 1 else ''
 
 class Server:
     def __init__(s):
-        s.saves, s.tokens, s.codes, s.log, s.held, s.mode, s.n = {}, {}, {}, [], [], 'ok', 0
+        s.saves, s.tokens, s.codes, s.log, s.held, s.mode, s.get, s.n = {}, {}, {}, [], [], 'ok', 'ok', 0
 
     def count(s, m, path='/save'):
         return sum(1 for x in s.log if x[0] == m and x[1] == path)
@@ -33,15 +33,15 @@ class Server:
         if q.method == 'OPTIONS': return s.reply(r, 204)
         path = q.url[len(API):]; body = json.loads(q.post_data) if q.post_data else None
         s.log.append((q.method, path, body))
-        if s.mode == 'drop': return r.abort()
-        if s.mode == 'hold': s.held.append((r, path, body)); return
+        if s.mode == 'drop' or (q.method == 'GET' and s.get == 'drop'): return r.abort()
+        if s.mode == 'hold' or (q.method == 'GET' and s.get == 'hold'): s.held.append((r, path, body)); return
         if isinstance(s.mode, int): return s.reply(r, s.mode, {'error': 'x'})
         code, out = s.act(q, path, body)
         if s.mode == 'lose': return r.abort()
         s.reply(r, code, out)
 
     def release(s):
-        s.mode = 'ok'; held, s.held = s.held, []
+        s.mode = s.get = 'ok'; held, s.held = s.held, []
         for r, path, body in held: s.reply(r, *s.act(r.request, path, body))
 
     def act(s, q, path, body):
@@ -292,6 +292,65 @@ with sync_playwright() as p:
                     d.g.screenshot(path=SHOTS + f'cloud{i}{lang}{st}.png')
                 d.d('attachCloud();1'); d.until("cState==='ok'||cState==='conflict'"); d.d('closeAll();1')
             d.close()
+
+    # ---- 審查後補的情境：不可悄悄蓋掉另一台的進度 ----
+    def money(s): return s.cloud()['data']['run']['money']
+
+    @test
+    def 審查_配對後下載失敗不蓋掉雲端():
+        s = Server(); a = linked(s); s.codes['ABCDEFGH'] = 's1'; d = Dev(s); d.play('S.money=5'); s.get = 'drop'; join(d); d.until("cState==='err'")
+        d.play('S.money=6'); d.d('lastPush=0;flushCloud();1'); d.until("cState==='conflict'"); assert money(s) == 1234 and d.d('S.money') == 6
+        d.d('title();1'); assert '兩邊的進度不同' in d.modal(); a.close(); d.close()
+
+    @test
+    def 審查_配對後下載途中離開頁面():
+        s = Server(); a = linked(s); s.codes['ABCDEFGH'] = 's1'; d = Dev(s); d.play('S.money=5'); s.get = 'hold'; join(d); d.rest(200)
+        d.hidden(True); d.rest(); assert money(s) == 1234, s.log; a.close(); d.close()
+
+    @test
+    def 審查_衝突未處理就重開並離開():
+        s = Server(); d = linked(s); d.play(); o = json.loads(json.dumps(s.saves['s1']['data'])); o['t'] += 9; o['run']['money'] = 2000; s.saves['s1'] = {'rev': 5, 'data': o}
+        d.d('S.money=7;save();cloudLink.refresh(true);1'); d.until("cState==='conflict'"); s.get = 'hold'; d.g.reload(); d.g.wait_for_timeout(300)
+        d.hidden(True); d.rest(); assert money(s) == 2000, s.log; d.close()
+
+    @test
+    def 審查_另一台時鐘較慢():
+        s = Server(); d = linked(s); d.play(); o = json.loads(json.dumps(s.saves['s1']['data'])); o['t'] -= 600000; o['run']['money'] = 2000; s.saves['s1'] = {'rev': 2, 'data': o}
+        for i in range(2): d.d(f'S.money={i};save();clearTimeout(pushT);pushT=0;lastPush=0;flushCloud();1'); d.rest(400)
+        assert money(s) == 2000 and d.d('cState') == 'conflict', (money(s), d.d('cState')); d.close()
+
+    @test
+    def 審查_沒有新進度時也要提醒():
+        s = Server(); d = linked(s); d.play(); d.d('lastPush=0;flushCloud();1'); d.until('!CL.dirty&&!pushing')
+        o = json.loads(json.dumps(s.saves['s1']['data'])); o['t'] += 9; o['run']['money'] = 2000; s.saves['s1'] = {'rev': 9, 'data': o}
+        d.d('cloudLink.refresh(true);1'); d.until("cState==='conflict'"); assert '雲端有另一份進度' in d.g.inner_text('#toast'); d.close()
+
+    @test
+    def 審查_關掉分頁後在另一台玩():
+        for newer in (False, True):
+            s = Server(); d = linked(s); d.play('S.money=100'); s.mode = 'lose'; d.d('lastPush=0;1'); d.hidden(True); d.rest(); s.mode = 'ok'
+            assert money(s) == 100; s.codes['ABCDEFGH'] = 's1'; e = Dev(s); join(e); e.until("cState==='ok'&&onTitle"); e.rest(200)
+            for m in (2221, 2222): e.play(f'S.money={m}'); e.d('clearTimeout(pushT);pushT=0;lastPush=0;flushCloud();1'); e.until('!CL.dirty&&!pushing')
+            if newer: d.d('S.money=101;save();1')
+            d.g.reload(); d.g.wait_for_timeout(300); d.until("cState==='ok'||cState==='conflict'"); d.rest(200)
+            if newer: assert '兩邊的進度不同' in d.modal() and d.d('read(RKEY).money') == 101
+            else: assert d.modal() == '' and d.d('read(RKEY).money') == 2222, (d.modal(), d.d('read(RKEY).money'))
+            assert money(s) == 2222; d.close(); e.close()
+
+    @test
+    def 審查_上傳途中解除連接():
+        s = Server(); d = linked(s); d.play(); s.mode = 'hold'; d.d('lastPush=0;flushCloud();1'); d.until('pushing'); d.rest(100); d.d('detachCloud();1'); s.release(); d.rest()
+        assert d.d('[cState,pushing,cloud]') == ['none', False, None], d.d('[cState,pushing,cloud]'); d.close()
+
+    @test
+    def 審查_詢問視窗開著又有更新():
+        for side in ('用雲端', '用這台裝置'):
+            s = Server(); d = linked(s); d.play('S.money=60'); o = json.loads(json.dumps(s.saves['s1']['data']))
+            for r, m in ((5, 50), (6, 51)):
+                o = json.loads(json.dumps(o)); o['t'] += 9; o['run']['money'] = m; s.saves['s1'] = {'rev': r, 'data': o}
+                d.d('cloudLink.refresh(true);1'); d.until(f'cloud&&cloud.run.money==={m}'); d.d('onTitle||title();1')
+            d.g.locator('#dlg button', has_text=side).click(); d.rest(200); assert '兩邊的進度不同' in d.modal() and money(s) == 51
+            d.g.locator('#dlg button', has_text=side).click(); d.until("cState==='ok'&&!CL.dirty"); assert money(s) == (51 if side == '用雲端' else 60) == d.d('read(RKEY).money'); d.close()
 
     # ---- 執行 ----
     for t in tests:

@@ -18,7 +18,11 @@ function resetCloudUI() {
   renderCloudUI();
 }
 const cloudFail = (e) =>
-  ({ bad_code: '配對碼錯誤或已過期', device_limit: '連接的裝置太多，請先解除一台' })[e.code] ||
+  ({
+    bad_code: '配對碼錯誤或已過期',
+    device_limit: '連接的裝置太多，請先解除一台',
+    daily_limit: '今天的新存檔已達上限，請明天再試',
+  })[e.code] ||
   { 404: '配對碼錯誤或已過期', 409: '連接的裝置太多，請先解除一台', 429: '試太多次了，請稍後再試' }[e.status] ||
   '連線失敗，請稍後再試';
 /* 請求期間停用整塊按鈕，連點只會送出一次 */
@@ -54,6 +58,7 @@ $('cloudStart').onclick = () =>
     // 建立時已經上傳過，直接視為已同步
     cloud = b;
     CL.synced = b.t;
+    CL.h = [b.t];
     CL.sig = sig(b);
     saveCL();
     attachCloud();
@@ -70,6 +75,7 @@ $('pairGo').onclick = () =>
     cloud = null;
     CL.synced = 0;
     delete CL.sig;
+    delete CL.h;
     CL.dirty = CL.play = hasProg(bundle());
     saveCL();
     attachCloud();
