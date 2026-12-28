@@ -10,7 +10,7 @@ addEventListener('keydown', (e) => {
   } else if (k === 'tab' && (!open || up('fxP')) && S.run) {
     e.preventDefault();
     open ? $('fxP').querySelector('[data-close]').click() : openFx();
-  } else if (up('dlg') && /^[1-3]$/.test(k)) document.querySelectorAll('#deck .draw')[k - 1]?.click();
+  } else if (up('dlg') && /^[1-3]$/.test(k)) document.querySelectorAll('#deck .draw, #dlgIn .road')[k - 1]?.click();
   else if (up('dlg') && k === 'r') $('dlgIn').querySelector('[data-rr]')?.parentNode.click();
 });
 /* Esc：關閉目前的視窗；沒有視窗時打開選單。抽卡、加碼、結算必須做選擇，所以不能用 Esc 跳過 */

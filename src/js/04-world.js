@@ -799,7 +799,7 @@ function seatCrowd() {
 seatCrowd();
 addEventListener('resize', seatCrowd);
 const dummy = new THREE.Object3D();
-let advance = 0, /* 還沒離場的已出餐人數 */
+let advance = 0 /* 還沒離場的已出餐人數 */,
   left = 0;
 /* 最前面一位吃飽離場，只有同一縱排往前遞補；他回到隊伍最後面，當成新客人 */
 function leave(n) {
@@ -998,6 +998,27 @@ function makeSeal() {
   return g;
 }
 const seals = [0, 1].map(() => ({ g: makeSeal(), on: false, flee: false, t: 0 }));
+function makeFox() {
+  const g = new THREE.Group(),
+    fur = '#f97316';
+  P(new THREE.SphereGeometry(1, 16, 12).scale(0.3, 0.32, 0.6), fur, 0, 0.5, 0, g);
+  P(new THREE.SphereGeometry(1, 14, 10).scale(0.2, 0.2, 0.3), '#fff7ed', 0, 0.42, 0.34, g, 0);
+  P(new THREE.SphereGeometry(1, 16, 12).scale(0.32, 0.28, 0.3), fur, 0, 0.88, 0.58, g);
+  P(coneg(0.13, 0.34).rotateX(Math.PI / 2), '#fff7ed', 0, 0.82, 0.94, g);
+  P(sph(0.055), '#2b2233', 0, 0.83, 1.12, g, 0);
+  [-1, 1].forEach((d) => {
+    P(coneg(0.12, 0.3), fur, d * 0.19, 1.22, 0.52, g);
+    P(sph(0.045), '#2b2233', d * 0.13, 0.95, 0.85, g, 0);
+    for (const z of [-0.32, 0.32]) P(cylg(0.07, 0.06, 0.36), '#7c2d12', d * 0.17, 0.18, z, g);
+  });
+  P(new THREE.SphereGeometry(1, 14, 10).scale(0.2, 0.2, 0.5), fur, 0, 0.68, -0.85, g).rotation.x = 0.5;
+  P(sph(0.17), '#fff7ed', 0, 0.92, -1.22, g);
+  bake(g);
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+const fox = { g: makeFox(), on: false, flee: false, t: 0, eat: 0 };
 const king = makeFish(['#f43f5e', '#fda4af'], '#facc15');
 king.scale.setScalar(2.1);
 king.visible = false;
@@ -1041,6 +1062,7 @@ bake(scene, [
   woodG,
   woods,
   ...seals.map((q) => q.g),
+  fox.g,
   king,
   flame,
   soup,

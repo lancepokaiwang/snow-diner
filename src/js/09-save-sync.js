@@ -40,6 +40,7 @@ function clean(x, d = 0) {
 }
 const isO = (x) => !!x && typeof x === 'object' && !Array.isArray(x),
   num = (x, d) => (typeof x === 'number' ? x : d);
+const rwOK = (k) => (['card', 'rare'].includes(k) ? k : '');
 function vet(b) {
   b = clean(b);
   if (!isO(b) || b.v !== 1) return null;
@@ -61,6 +62,13 @@ function vet(b) {
     R.offer = R.offer.filter((o) => CARD[o.id || o]);
     R.ev = R.ev.filter((k) => EV[k]);
     R.next = R.next.filter((k) => EV[k]);
+    R.road = (Array.isArray(R.road) ? R.road : [])
+      .filter((o) => isO(o) && Array.isArray(o.ev))
+      .slice(0, 2)
+      .map((o) => ({ ev: o.ev.filter((k) => EV[k]), rw: rwOK(o.rw) }));
+    R.rw = rwOK(R.rw);
+    R.nextRw = rwOK(R.nextRw);
+    R.calm = num(R.calm, 0);
     for (const k of ['rar', 'clv']) if (!isO(R[k])) R[k] = {};
   }
   const m = isO(b.meta) ? b.meta : {};

@@ -68,7 +68,20 @@ const EV = {
   jam: ['🔧', '設備故障', '鍋子、烤台或櫃台會壞掉，站過去 1.5 秒才能修好'],
   rush: ['📣', '尖峰時段', '📣 變成綠色時售價 2 倍，其餘時間 8 折，請先囤貨'],
   boss: ['👑', '魚王', '打倒牠之前售價減半；站到 ⚔️ 攻擊，看到紅圈就閃開'],
+  fox: ['🦊', '雪狐偷湯', '雪狐會叼走鍋邊的湯，囤越多偷越多，靠近就能趕走'],
+  haul: ['🐟', '大豐收', '魚肉 3 倍、搬運量 1.5 倍，但售價 8 折'],
+  taste: ['😋', '換口味', '客人每 15 秒輪流想吃湯或魚排，想吃的售價 +60%，另一種 −40%'],
+  dark: ['🔌', '停電', '助手停工，但你的移動速度 +30%、售價 +30%'],
 };
+/* 出現條件，沒列出的隨時可以出現；EVBAN 是不會同一天出現的組合 */
+const EVOK = {
+    taste: () => !!S.own.grill,
+    dark: () => !has('solo') && STAFF.filter((k) => S.own[k]).length >= 2,
+  },
+  EVBAN = [
+    ['storm', 'dark'],
+    ['rush', 'taste'],
+  ];
 let META = { lv: 1, best: 0 };
 const freshRun = (lv = 1, kit = 'std') => {
   const f = Object.assign(fresh(), {
@@ -94,6 +107,10 @@ const freshRun = (lv = 1, kit = 'std') => {
       bag: [],
       ev: [],
       next: [],
+      road: [],
+      rw: '',
+      nextRw: '',
+      calm: 0,
       push: 0,
       target: 0,
       picks: 0,
@@ -502,6 +519,14 @@ const storm = () => evOn('storm'),
   bossOn = () => evOn('boss') && S.run.bossHp > 0,
   needWood = () => storm() || has('fire');
 const peak = () => evOn('rush') && S.run.t % 40 < 18;
+/* 打烊清倉會暫時改掉 R.t，這時用 tasteT 記住真正的時間 */
+let tasteT = null;
+const haulDay = () => evOn('haul'),
+  darkDay = () => evOn('dark'),
+  tasteOn = () => evOn('taste') && !!S.own.grill,
+  /* 開店後每 15 秒交換一次，先湯後魚排；為真代表想吃魚排 */
+  tasteBig = (t = tasteT ?? S.run.t) => Math.floor((dayLen() - t) / 15) % 2 === 1,
+  pileMax = () => (haulDay() ? 200 : 80);
 const fameUp = () => Math.min(cardV('fame', 1), Math.floor((S.run.fame || 0) / 100) * cardV('fame'));
 const unit = (big) => {
   let v = (big ? 30 : 10) * (1 + S.lv.price * 0.15);
@@ -516,6 +541,9 @@ const unit = (big) => {
     if (!big && kit('fisher')) v *= 0.8;
     if (evOn('rush')) v *= peak() ? 2 : 0.8;
     if (bossOn()) v *= 0.5;
+    if (haulDay()) v *= 0.8;
+    if (darkDay()) v *= 1.3;
+    if (tasteOn()) v *= tasteBig() === !!big ? 1.6 : 0.6;
     if (has('hunter') && S.run.ev.includes('boss') && S.run.bossHp <= 0) v *= 2;
     if (!big && has('stew')) v *= cardV('stew');
     if (big && has('dock')) v *= 1 + cardV('dock') / 100;

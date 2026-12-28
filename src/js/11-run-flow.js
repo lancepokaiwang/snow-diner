@@ -1,21 +1,3 @@
-/* 事件從袋子抽，抽完才重洗，不會連續重複 */
-function rollEvent(day) {
-  const R = S.run;
-  if (day % 7 === 0) return ['boss'];
-  if (day === 1) return [];
-  const out = [];
-  for (let i = 0; i < (R.lv >= 5 ? 2 : 1); i++) {
-    if (!R.bag.length)
-      R.bag = ['storm', 'seal', 'jam', 'rush']
-        .concat(R.lv < 2 ? ['none'] : [])
-        .map((k) => [Math.random(), k])
-        .sort((a, b) => a[0] - b[0])
-        .map((k) => k[1]);
-    const q = R.bag.pop();
-    if (q !== 'none' && !out.includes(q)) out.push(q);
-  }
-  return out;
-}
 const used2 = () => DEV.filter((k) => S.own[k]).length;
 function startDay() {
   const R = S.run;
@@ -23,6 +5,8 @@ function startDay() {
   kingHit = wentCold = false;
   R.ev = R.next;
   R.next = [];
+  R.rw = R.nextRw || '';
+  R.nextRw = '';
   R.t = dayLen();
   R.earned = 0;
   R.heat = 1;
@@ -41,7 +25,7 @@ function startDay() {
     R.bossHp = Math.round(R.bossHp * 0.6);
     R.trap = false;
   }
-  if (has('wage')) {
+  if (has('wage') && !R.ev.includes('dark')) {
     const w = Math.round((goal() * cardV('wage')) / 100);
     if (S.money >= w) S.money -= w;
     else {
@@ -53,6 +37,7 @@ function startDay() {
     q.on = q.flee = q.sit = q.g.visible = false;
     q.t = rnd(0, 3);
   });
+  foxReset(rnd(1, 4));
   brk = null;
   brkT = 5;
   stun = 0;
@@ -65,7 +50,7 @@ const emCost = () => Math.max(20, Math.round((goal() * 0.03 * Math.pow(1.5, S.ru
 const inTrouble = () =>
   !!S.run &&
   S.run.phase === 'play' &&
-  (!!brk || seals.some((q) => q.on && !q.flee) || (needWood() && S.run.heat < 0.5));
+  (!!brk || foxNear() || seals.some((q) => q.on && !q.flee) || (needWood() && S.run.heat < 0.5));
 function emergency() {
   if (!inTrouble() || S.money < emCost()) return;
   const c = emCost();
@@ -77,6 +62,7 @@ function emergency() {
     brkT = rnd(9, 13);
   }
   for (const q of seals) if (q.on) q.flee = true;
+  if (foxNear()) foxFlee();
   if (needWood()) S.run.heat = 1;
   workers.forEach((w) => (w.e = 1));
   sfx('rescue');
@@ -91,12 +77,21 @@ $('emBtn').onclick = () => {
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'e' && !e.repeat && !anyModal() && !onTitle) emergency();
 });
+const EVSFX = {
+  storm: 'storm',
+  seal: 'evseal',
+  jam: 'evjam',
+  rush: 'evrush',
+  fox: 'evseal',
+  haul: 'evrush',
+  taste: 'evrush',
+  dark: 'evjam',
+};
 function dayIntro() {
   sfx('day');
   {
     const k = S.run.ev[0];
-    if (k && k !== 'boss')
-      setTimeout(() => sfx({ storm: 'storm', seal: 'evseal', jam: 'evjam', rush: 'evrush' }[k]), 900);
+    if (k && k !== 'boss') setTimeout(() => sfx(EVSFX[k]), 900);
     else if (!k && S.run.day > 1) setTimeout(() => sfx('calm'), 900);
   }
   const R = S.run,
@@ -148,12 +143,12 @@ function reached() {
   } else if (!R.done) {
     R.done = true;
     sfx('goal');
-    toast('目標達成！', `打烊後可選 ${R.picks} 張強化卡`);
+    toast('目標達成！', `打烊後可選 ${picksWith(R.picks)} 張強化卡`);
   }
 }
 function showChoice() {
   const R = S.run,
-    p = R.picks;
+    p = picksWith(R.picks);
   dialog(
     `<h2>${R.push ? '加碼成功！' : '今天達標了！'}</h2><p>還剩 ${Math.ceil(R.t)} 秒，目前可選 <b>${p} 張</b>強化卡</p>`,
     [
@@ -220,8 +215,9 @@ function endDay() {
     S.money += R.int;
     if (boss) R.picks = 2;
     R.od = boss ? 2 : R.push;
+    grantReward();
     R.rr = 0;
-    R.next = rollEvent(R.day + 1);
+    planDay(R.day + 1);
     R.safe = false;
     if (R.picks > 0) roll();
     save();
@@ -267,7 +263,7 @@ function endDay() {
         R.picks = 2;
         R.od = 2;
         R.rr = 0;
-        R.next = rollEvent(8);
+        planDay(8);
         roll();
         save();
         showCards();
@@ -311,23 +307,38 @@ function roll() {
   if (up && !three.includes(up) && Math.random() < UPODDS) three[2] = up;
   R.offer = three.map((c) => ({ id: c[1].id, r: c[1].q })).sort((a, b) => a.r - b.r);
 }
+/* 進入隔天。refund 是選「一人廚房」退回的助手費用，開店後才提示 */
+let refund = 0;
+function nextDay() {
+  S.run.day++;
+  startDay();
+  payout('open');
+  save();
+  closeAll();
+  dayIntro();
+  const back = refund;
+  refund = 0;
+  if (back) setTimeout(() => toast('一人廚房開張', `助手的錢全額退回 +$${back}`), 2700);
+}
+/* 花錢消災或請獵魚隊 */
+function payWard(c) {
+  S.money -= c;
+  bump('em');
+  sfx('ward');
+  S.money += S.run.cards.reduce((n, id) => n + (CARD[id]?.t === 'spend' ? cardV(id) : 0), 0) * 10;
+}
 const rrCost = () => Math.round(200 * S.run.day * (S.run.rr + 1) * (has('luck') ? 1 - cardV('luck', 1) / 100 : 1));
 function showCards() {
   const R = S.run,
-    f =
-      R.next.map((k) => `${EV[k][0]} ${EV[k][1]}：${EV[k][2]}`).join('<br>') ||
-      (R.safe ? '已花錢消災，明天平安無事' : '平靜的一天，沒有事件');
+    road = !!R.road?.length;
+  if (road && !(R.picks > 0 && R.offer.length)) return showRoad();
+  const f =
+    (road && roadLines()) ||
+    R.next.map((k) => `${EV[k][0]} ${EV[k][1]}：${EV[k][2]}`).join('<br>') ||
+    (R.safe ? '已花錢消災，明天平安無事' : '平靜的一天，沒有事件');
   recalc();
-  const go = () => {
-      R.day++;
-      startDay();
-      payout('open');
-      save();
-      closeAll();
-      dayIntro();
-    },
-    pickable = R.picks > 0 && R.offer.length;
-  const b = pickable ? [] : [['開始第 ' + (R.day + 1) + ' 天', 'pill big go', go]];
+  const pickable = R.picks > 0 && R.offer.length;
+  const b = pickable ? [] : [['開始第 ' + (R.day + 1) + ' 天', 'pill big go', nextDay]];
   if (pickable && S.money >= rrCost())
     b.push([
       `<span data-rr></span>重抽　$${rrCost()}`,
@@ -350,16 +361,13 @@ function showCards() {
         : `花錢消災　$${c}<span class="sub">取消明天的事件</span>`,
       'pill big',
       () => {
-        S.money -= c;
+        payWard(c);
         if (bs) R.trap = true;
         else {
           R.next = [];
+          R.nextRw = '';
           R.safe = true;
         }
-        bump('em');
-        sfx('ward');
-        const u = S.run.cards.reduce((n, id) => n + (CARD[id]?.t === 'spend' ? cardV(id) : 0), 0);
-        S.money += u * 10;
         save();
         showCards();
       },
@@ -475,24 +483,17 @@ function pick(o) {
   hi('cards', Object.keys(META.col).length);
   R.picks--;
   if (id === 'loan') S.money += cardV('loan');
-  let back = 0;
   if (id === 'solo')
     for (const p of pads)
       if (STAFF.includes(p.id) && S.own[p.id]) {
-        back += cost(p);
+        refund += cost(p);
         removeDev(p, cost(p));
       }
-  if (R.picks > 0) {
-    roll();
+  if (R.picks > 0) roll();
+  if (R.picks > 0 || R.road?.length) {
     save();
     showCards();
     return;
   }
-  R.day++;
-  startDay();
-  payout('open');
-  save();
-  closeAll();
-  dayIntro();
-  if (back) setTimeout(() => toast('一人廚房開張', `助手的錢全額退回 +$${back}`), 2700);
+  nextDay();
 }

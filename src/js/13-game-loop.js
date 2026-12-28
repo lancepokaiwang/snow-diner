@@ -61,7 +61,7 @@ const cap = () => {
     ((S.own.bag ? 30 : 12) + S.lv.bag * 4 + dx('bag') * 8 + (kit('porter') ? 10 : 0)) *
     (has('big') ? cardV('big') : 1) *
     (S.run ? MX.cap : 1);
-  return Math.floor(has('light') ? Math.min(cardV('light', 1), c) : c);
+  return Math.floor((has('light') ? Math.min(cardV('light', 1), c) : c) * (haulDay() ? 1.5 : 1));
 };
 const sealSit = () => seals.some((q) => q.on && q.sit && !q.flee),
   bad = (k) => !!brk && brk.k === k,
@@ -101,6 +101,7 @@ function update(dt) {
     7.25 *
     (1 + S.lv.speed * 0.08) *
     (S.run ? MX.speed : 1) *
+    (darkDay() ? 1.3 : 1) *
     (has('light') ? 1 + cardV('light') / 100 : 1) *
     (kit('porter') ? 0.88 : 1) *
     (has('runner') && !S.carry.n ? 1 + cardV('runner') / 100 : 1) *
@@ -186,7 +187,12 @@ function update(dt) {
         }
         S.pile = Math.max(
           S.pile,
-          Math.min(80, S.pile + Math.round(f.n * (f.gold ? 8 : 2) * (S.run ? MX.meat : 1)) + dx('saw2') + dx('saw3')),
+          Math.min(
+            pileMax(),
+            S.pile +
+              (Math.round(f.n * (f.gold ? 8 : 2) * (S.run ? MX.meat : 1)) + dx('saw2') + dx('saw3')) *
+                (haulDay() ? 3 : 1),
+          ),
         );
         burst(f.g.position, '#e0485a', 10);
       } else burst(f.g.position, '#ffffff', 5);
@@ -333,8 +339,8 @@ function update(dt) {
     w.g.visible = !!S.own[w.id] && !has('solo') && !(S.run && S.run.strike);
     if (!w.g.visible) continue;
     if (S.run) {
-      if (!has('wage') && (S.run.lv >= 4 || has('late')) && w.e > 0) w.e -= dt / 38;
-      w.nap = w.e <= 0;
+      if (!has('wage') && (S.run.lv >= 4 || has('late')) && w.e > 0 && !darkDay()) w.e -= dt / 38;
+      w.nap = w.e <= 0 && !darkDay();
       w.g.rotation.z = w.nap ? 1.2 : 0;
       w.g.position.y = w.nap ? 0.35 : 0;
       if (w.nap && near(hero.position, w.g.position, 1.4)) {
@@ -343,7 +349,7 @@ function update(dt) {
         sfx('wake');
         crisis();
       }
-      if (w.nap || cold()) {
+      if (w.nap || cold() || darkDay()) {
         w.g.userData.anim(false, false, dt);
         for (const q in w.sts || {}) w.sts[q].set(0);
         continue;
@@ -605,7 +611,8 @@ const JOBS = {
 const HOMEJOB = { helper: 'meat', waiter: 'dish', angler: 'tuna', server: 'steak' },
   CLERK = [V(-2.9, 0, 4.8), V(-4.2, 0, 5.9)],
   trained = (n) => (S.lv.train || 0) >= n;
-const loadOf = (id) => Math.floor((8 + 4 * dx(id)) * (has('seal') ? cardV('seal') : 1) * (S.run ? MX.load : 1));
+const loadOf = (id) =>
+  Math.floor((8 + 4 * dx(id)) * (has('seal') ? cardV('seal') : 1) * (S.run ? MX.load : 1) * (haulDay() ? 1.5 : 1));
 /* 員工上菜也能觸發「整批出清」與「連擊上菜」 */
 let staffN = 0;
 function staffPlate(k) {
@@ -698,7 +705,8 @@ function work(w) {
 /* 囤貨：訓練 2 級後，櫃台在「等一下會更好賣」時先不賣。最後 12 秒一定全賣 */
 let selling = false;
 function holdWhy() {
-  if (!S.run || onTitle || !trained(2) || S.noHold || has('solo') || !STAFF.some((k) => S.own[k])) return '';
+  if (!S.run || onTitle || !trained(2) || S.noHold || darkDay() || has('solo') || !STAFF.some((k) => S.own[k]))
+    return '';
   const R = S.run,
     t = R.t,
     n = S.sell + S.sellSteak,
@@ -730,7 +738,7 @@ function holdWhy() {
 }
 /* 自動應變：訓練 3 級 */
 function autoCare(dt) {
-  if (!S.run || !trained(3) || has('solo') || !workers.some((w) => w.g.visible && !w.nap)) return;
+  if (!S.run || !trained(3) || darkDay() || has('solo') || !workers.some((w) => w.g.visible && !w.nap)) return;
   if (brk) {
     brk.v += dt / 7;
     if (brk.v >= 1) {
@@ -746,6 +754,7 @@ function autoCare(dt) {
       q.flee = true;
       sfx('shoo');
     }
+  if (foxNear() && fox.eat > 2) foxFlee();
   if (needWood() && S.run.heat > 0 && S.run.heat < 0.55)
     S.run.heat = Math.min(1, S.run.heat + (dt * MX.cold) / (storm() ? 13 : 22));
 }
@@ -755,10 +764,12 @@ function closeOut() {
     n = S.sell + S.sellSteak;
   if (n > 0 && !sealSit() && !bad('till')) {
     const t = R.t;
+    tasteT = Math.max(t, 0.01);
     R.t = 40;
     recalc();
     const g = Math.round((S.sell * unit(false) + S.sellSteak * unit(true)) * 0.8);
     R.t = t;
+    tasteT = null;
     S.sell = S.sellSteak = 0;
     S.served += n;
     R.fame = (R.fame || 0) + n;
@@ -792,6 +803,8 @@ function cues() {
   edge('peak', peak(), 'bell');
   edge('brk', !!brk, 'alarm');
   edge('seal', sealSit(), 'bark');
+  edge('fox', foxNear(), 'evseal');
+  edge('taste', tasteOn() && tasteBig(), 'bell');
   edge('cold', needWood() && S.run.heat < 0.35, 'alarm');
   edge('boss', bossOn(), 'roar');
   edge('rage', bossOn() && S.run.bossHp < (S.run.bossMax || 500) / 2, 'rage');
@@ -932,6 +945,7 @@ function events(dt) {
       q.g.visible = false;
     }
   }
+  foxStep(dt);
   /* 魚王 */
   const on = bossOn();
   king.visible = on;
@@ -1004,6 +1018,7 @@ function hint() {
     if (c === 'wood') return '把木柴送去「下鍋」添火';
     if (brk) return '設備故障！站到紅色標籤處修理';
     if (sealSit()) return '海豹佔住櫃台，賣不出去！快把牠趕走';
+    if (foxNear()) return '雪狐來偷湯了！快把牠趕走';
     if (needWood() && R.heat < 0.35) return '爐火快熄了！去搬木柴 🪵';
     if (workers.some((w) => w.g.visible && w.nap)) return '助手睡著了 💤 靠近叫醒';
     if (peak()) return '尖峰時段，售價 2 倍，快上菜！';
