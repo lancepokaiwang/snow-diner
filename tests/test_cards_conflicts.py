@@ -22,6 +22,10 @@ with sync_playwright() as p:
     D("S.run.phase='cards';S.run.day=4;S.run.picks=1;S.run.next=['storm'];S.run.seen=false;S.run.offer=[{id:'x62',r:0},{id:'x17',r:1},{id:'last',r:3}];S.run.cards=['early','x18'];S.run.rar={early:1,x18:1};S.money=5000;showCards();1");pg.wait_for_function("__game.dev('S.run.seen')");pg.wait_for_timeout(300);pg.screenshot(path=SHOTS+'w3.png');pg.locator('#dlg button',has_text='花錢消災').click();pg.wait_for_timeout(300);check('消災',D('[S.money,S.run.next]'),[4050,[]]);print(pg.inner_text('.fore').replace('\n',' | '));
     D("S.run.next=['boss'];S.run.day=6;showCards();1");pg.locator('#dlg button',has_text='獵魚隊').click();pg.wait_for_timeout(200);pg.locator('.draw').first.click();pg.wait_for_timeout(1500);check('魚王體力',D('[S.run.bossHp,S.run.bossMax,S.run.day]'),[300,500,7])
     check('存檔含卡片等級',D("(()=>{S.run.clv={x18:3};save();return bundle().run.run.clv})()"),{'x18':3})
+    # 已有的卡以更高稀有度出現：有「升級」標籤，選了只提高稀有度，不會多一張
+    D("closeAll();S.run.phase='cards';S.run.day=4;S.run.picks=1;S.run.next=[];S.run.seen=true;S.run.cards=['early','x18'];S.run.rar={early:1,x18:1};S.run.clv={x18:3};S.run.offer=[{id:'x62',r:0},{id:'x18',r:3}];showCards();1");pg.wait_for_timeout(400);pg.screenshot(path=SHOTS+'w5.png')
+    check('升級標籤',D("[...document.querySelectorAll('.draw')].map(e=>!!e.querySelector('em.up'))"),[False,True])
+    D("pick(S.run.offer[1]);1");check('選了升級版',D('[S.run.cards,S.run.rar,S.run.clv]'),[['early','x18'],{'early':1,'x18':3},{'x18':3}])
     pg.click('#menuBtn');pg.click('#home');pg.click('#tLang')
     print('漏翻',D("(()=>{const m=[];for(const c of CARDS){for(const t of [c.n,cardDesc(c,2)])if(han.test(tr(t)))m.push(t+'=>'+tr(t))}return m})()"))
     print(D("[CARD.x62,CARD.x04,CARD.x75].map(c=>tr(cardDesc(c,0)))"));pg.click('#tBook');pg.wait_for_timeout(300);pg.screenshot(path=SHOTS+'w4.png');print(e)

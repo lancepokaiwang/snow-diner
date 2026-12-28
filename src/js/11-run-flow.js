@@ -279,10 +279,12 @@ function endDay() {
     b,
   );
 }
+/* 每次抽卡出現「已有卡片的更高稀有度」的機率 */
+const UPODDS = 0.25;
 function roll() {
   const R = S.run;
   R.seen = false;
-  R.offer = CARDS.map((c) => Object.assign({ q: rollRar() }, c))
+  const list = CARDS.map((c) => Object.assign({ q: rollRar() }, c))
     .filter(
       (c) =>
         c.lv < META.lv &&
@@ -302,10 +304,12 @@ function roll() {
         (R.cards.some((id) => id !== c.id && rel(PAIR, tagsOf(c), tagsOf(CARD[id]))) ? 0.12 : 0),
       c,
     ])
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, 3)
-    .map((c) => ({ id: c[1].id, r: c[1].q }))
-    .sort((a, b) => a.r - b.r);
+    .sort((a, b) => a[0] - b[0]);
+  /* 已有的卡排在後面，靠排序幾乎輪不到，所以另外給機率換掉第三張 */
+  const three = list.slice(0, 3),
+    up = list.find((q) => R.cards.includes(q[1].id));
+  if (up && !three.includes(up) && Math.random() < UPODDS) three[2] = up;
+  R.offer = three.map((c) => ({ id: c[1].id, r: c[1].q })).sort((a, b) => a.r - b.r);
 }
 const rrCost = () => Math.round(200 * S.run.day * (S.run.rr + 1) * (has('luck') ? 1 - cardV('luck', 1) / 100 : 1));
 function showCards() {
