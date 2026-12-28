@@ -1,21 +1,3 @@
-/* 事件從袋子抽，抽完才重洗，不會連續重複 */
-function rollEvent(day) {
-  const R = S.run;
-  if (day % 7 === 0) return ['boss'];
-  if (day === 1) return [];
-  const out = [];
-  for (let i = 0; i < (R.lv >= 5 ? 2 : 1); i++) {
-    if (!R.bag.length)
-      R.bag = ['storm', 'seal', 'jam', 'rush']
-        .concat(R.lv < 2 ? ['none'] : [])
-        .map((k) => [Math.random(), k])
-        .sort((a, b) => a[0] - b[0])
-        .map((k) => k[1]);
-    const q = R.bag.pop();
-    if (q !== 'none' && !out.includes(q)) out.push(q);
-  }
-  return out;
-}
 const used2 = () => DEV.filter((k) => S.own[k]).length;
 function startDay() {
   const R = S.run;
@@ -221,7 +203,7 @@ function endDay() {
     if (boss) R.picks = 2;
     R.od = boss ? 2 : R.push;
     R.rr = 0;
-    R.next = rollEvent(R.day + 1);
+    planDay(R.day + 1);
     R.safe = false;
     if (R.picks > 0) roll();
     save();
@@ -267,7 +249,7 @@ function endDay() {
         R.picks = 2;
         R.od = 2;
         R.rr = 0;
-        R.next = rollEvent(8);
+        planDay(8);
         roll();
         save();
         showCards();
@@ -313,6 +295,7 @@ function roll() {
 }
 const rrCost = () => Math.round(200 * S.run.day * (S.run.rr + 1) * (has('luck') ? 1 - cardV('luck', 1) / 100 : 1));
 function showCards() {
+  if (S.run.road?.length) takeRoad(1);
   const R = S.run,
     f =
       R.next.map((k) => `${EV[k][0]} ${EV[k][1]}：${EV[k][2]}`).join('<br>') ||

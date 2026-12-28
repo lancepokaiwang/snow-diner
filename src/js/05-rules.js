@@ -68,7 +68,20 @@ const EV = {
   jam: ['🔧', '設備故障', '鍋子、烤台或櫃台會壞掉，站過去 1.5 秒才能修好'],
   rush: ['📣', '尖峰時段', '📣 變成綠色時售價 2 倍，其餘時間 8 折，請先囤貨'],
   boss: ['👑', '魚王', '打倒牠之前售價減半；站到 ⚔️ 攻擊，看到紅圈就閃開'],
+  fox: ['🦊', '雪狐偷湯', '雪狐會叼走鍋邊的湯，囤越多偷越多，靠近就能趕走'],
+  haul: ['🐟', '大豐收', '魚肉 3 倍、搬運量 1.5 倍，但售價 7 折'],
+  taste: ['😋', '換口味', '客人每 15 秒輪流想吃湯或魚排，想吃的售價 +60%，另一種 −40%'],
+  dark: ['🔌', '停電', '助手停工，但你的移動速度 +30%、售價 +30%'],
 };
+/* 出現條件，沒列出的隨時可以出現；EVBAN 是不會同一天出現的組合 */
+const EVOK = {
+    taste: () => !!S.own.grill,
+    dark: () => !has('solo') && STAFF.filter((k) => S.own[k]).length >= 2,
+  },
+  EVBAN = [
+    ['storm', 'dark'],
+    ['rush', 'taste'],
+  ];
 let META = { lv: 1, best: 0 };
 const freshRun = (lv = 1, kit = 'std') => {
   const f = Object.assign(fresh(), {
@@ -94,6 +107,10 @@ const freshRun = (lv = 1, kit = 'std') => {
       bag: [],
       ev: [],
       next: [],
+      road: [],
+      rw: '',
+      nextRw: '',
+      calm: 0,
       push: 0,
       target: 0,
       picks: 0,

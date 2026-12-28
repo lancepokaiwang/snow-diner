@@ -32,6 +32,7 @@ function game() {
       pick('11-run-flow.js', /^const used2 = .*$/m),
       pick('11-run-flow.js', /^const UPODDS = .*$/m),
       pick('11-run-flow.js', /^function roll\(\) \{[\s\S]*?^\}/m),
+      file('11b-tomorrow.js'),
       'S = freshRun(); popping = true;',
     ].join('\n;'),
     box,
@@ -326,4 +327,74 @@ test('舊存檔補發應得的成就，不跳通知，再跑一次不重複', ()
   assert.deepEqual(g('[META.st.lvw, META.st.leg, META.st.cards]'), [3, 1, 2]);
   assert.deepEqual(g('popQ'), []);
   assert.deepEqual(g('backfill(); Object.keys(META.ach).sort()'), ids);
+});
+
+/* ---------- 明天二選一 ---------- */
+test('二選一：難度 1 最多選兩次平穩，之後兩個選項都有事件', () => {
+  const g = game();
+  assert.deepEqual(g('makeRoad(2)[0]'), { ev: [], rw: '' });
+  assert.equal(g('makeRoad(2)[1].ev.length'), 1);
+  assert.ok(g("['card','rare'].includes(makeRoad(2)[1].rw)"));
+  assert.ok(g('S.run.calm = 2; makeRoad(4).every((o) => o.ev.length === 1 && o.rw)'));
+});
+
+test('二選一：難度 2～4 各一種、難度 5 以上各兩種，事件不重複，兩種獎勵各一次', () => {
+  for (const [lv, n] of [
+    [2, 1],
+    [4, 1],
+    [5, 2],
+    [6, 2],
+  ]) {
+    const bad = game()(`S.run.lv = ${lv}; S.own.grill = S.own.helper = S.own.waiter = true; const bad = [];
+      for (let i = 0; i < 500; i++) { if (i % 3) S.run.bag = []; const r = makeRoad(3), e = r.flatMap((o) => o.ev);
+        if (r.some((o) => o.ev.length !== ${n}) || new Set(e).size !== e.length
+          || r.map((o) => o.rw).sort().join() !== 'card,rare'
+          || r.some((o) => EVBAN.some((b) => b.every((k) => o.ev.includes(k))))) bad.push(r); } bad`);
+    assert.deepEqual(bad, [], `難度 ${lv}`);
+  }
+});
+
+test('事件條件：沒有烤台不出現換口味；助手不足兩位或有一人廚房不出現停電', () => {
+  const kinds = (own, cards = []) =>
+    game()(`Object.assign(S.own, ${JSON.stringify(own)}); S.run.cards = ${JSON.stringify(cards)};
+    const s = new Set(); for (let i = 0; i < 400; i++) { S.run.bag = []; drawEvents(1).forEach((k) => s.add(k)); } [...s].sort()`);
+  const base = ['fox', 'haul', 'jam', 'rush', 'seal', 'storm'];
+  assert.deepEqual(kinds({}), base);
+  assert.deepEqual(kinds({ helper: true }), base);
+  assert.deepEqual(kinds({ helper: true, waiter: true }, ['solo']), base);
+  assert.deepEqual(kinds({ grill: true, helper: true, waiter: true }), [...base, 'dark', 'taste'].sort());
+});
+
+test('難度 1 一輪五天的事件不重複', () => {
+  assert.deepEqual(
+    game()(`const bad = []; for (let i = 0; i < 300; i++) { S = freshRun(); S.run.calm = 2; const e = [];
+    for (let d = 2; d <= 6; d++) { planDay(d); takeRoad(i % 2); e.push(...S.run.next); }
+    if (new Set(e).size !== 5) bad.push(e); } bad`),
+    [],
+  );
+});
+
+test('選定明天：寫入事件與獎勵，選平穩會計次', () => {
+  const g = game();
+  const [o, next, rw, road, calm] = g(
+    'planDay(2); const o = S.run.road[1]; takeRoad(1); [o, S.run.next, S.run.nextRw, S.run.road, S.run.calm]',
+  );
+  assert.deepEqual([next, rw, road, calm], [o.ev, o.rw, [], 0]);
+  assert.deepEqual(g('planDay(3); takeRoad(0); [S.run.next, S.run.nextRw, S.run.calm]'), [[], '', 1]);
+});
+
+test('魚王日沒有二選一', () => {
+  assert.deepEqual(game()('planDay(7); [S.run.next, S.run.road]'), [['boss'], []]);
+});
+
+test('獎勵：達標才發，加碼失敗一起失去', () => {
+  const r = (rw, picks) =>
+    game()(`Object.assign(S.run, { rw: '${rw}', picks: ${picks}, od: 0 }); grantReward(); [S.run.picks, S.run.od, S.run.rw]`);
+  assert.deepEqual(r('card', 1), [2, 0, '']);
+  assert.deepEqual(r('rare', 1), [1, 1, '']);
+  assert.deepEqual(r('card', 0), [0, 0, '']);
+});
+
+test('舊存檔袋子裡的 none 會被略過', () => {
+  assert.equal(game()("S.run.bag = ['none']; drawEvents(1).includes('none')"), false);
 });
