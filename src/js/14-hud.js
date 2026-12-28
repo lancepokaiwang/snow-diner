@@ -8,7 +8,8 @@ const SKY = [
   SKYT = [0, 0.4, 0.8, 1],
   tc = new THREE.Color(),
   stormC = new THREE.Color('#aebfd2');
-let stormK = 0;
+let stormK = 0,
+  darkK = 0;
 function ambience() {
   const k = onTitle ? 0.68 : S.run ? 1 - S.run.t / dayLen() : 0.5 - 0.5 * Math.cos((clock / 120) * Math.PI);
   let i = 0;
@@ -16,14 +17,15 @@ function ambience() {
   const f = THREE.MathUtils.clamp((k - SKYT[i]) / (SKYT[i + 1] - SKYT[i]), 0, 1),
     mix = (n) => tc.copy(SKY[i][n]).lerp(SKY[i + 1][n], f);
   stormK += ((storm() ? 1 : 0) - stormK) * Math.min(1, lastDt * 1.5);
+  darkK += ((darkDay() ? 1 : 0) - darkK) * Math.min(1, lastDt * 2);
   scene.background.copy(mix(0)).lerp(stormC, stormK * 0.8);
   scene.fog.color.copy(scene.background);
   scene.fog.near = 40 - stormK * 14;
   scene.fog.far = 80 - stormK * 22;
   sun.color.copy(mix(1));
   hemi.color.copy(mix(2));
-  sun.intensity = (1.9 - Math.max(0, k - 0.7) * 1.6) * (1 - stormK * 0.45);
-  const night = THREE.MathUtils.clamp((k - 0.55) * 2.6 + stormK * 0.6, 0, 1);
+  sun.intensity = (1.9 - Math.max(0, k - 0.7) * 1.6) * (1 - stormK * 0.45) * (1 - darkK * 0.5);
+  const night = THREE.MathUtils.clamp((k - 0.55) * 2.6 + stormK * 0.6 + darkK * 0.8, 0, 1);
   glowM.opacity = night * 0.75;
   sun.position.x = 8 - k * 14;
   for (let n = 0; n < SN; n++) {
@@ -60,6 +62,7 @@ function ambience() {
   if (!S.run) {
     king.visible = danger.visible = false;
     seals.forEach((q) => (q.g.visible = false));
+    fox.g.visible = false;
   }
   const pulse = 1 + Math.sin(clock * 5) * 0.06;
   for (const p of pads) if (p.open) p.ring.scale.setScalar(S.money >= cost(p) - (S.paid[p.id] || 0) ? pulse * 1.05 : 1);
@@ -88,6 +91,7 @@ function drawMarks() {
     if (brk) put(brk.p, 1.8, `🔧 故障 ${Math.round(brk.v * 100)}%`);
     for (const w of workers) if (w.g.visible && w.nap) put(w.g.position, 1.4, '💤 叫醒');
     for (const q of seals) if (q.on && !q.flee) put(q.g.position, 2.4, '🦭 趕走');
+    if (foxNear()) put(fox.g.position, 1.9, '🦊 趕走');
     if (needWood() && S.run.heat < 0.35) put(V(0, 0, -1.4), 2.8, S.run.heat <= 0 ? '爐火熄了' : '快添柴');
   }
   for (; n < marks.length; n++) marks[n].style.display = 'none';
@@ -142,11 +146,16 @@ const hurts = (k) =>
       ? sealSit()
       : k === 'jam'
         ? !!brk
-        : k === 'rush'
-          ? !peak()
-          : k === 'boss'
-            ? bossOn()
-            : false;
+        : k === 'fox'
+          ? foxNear()
+          : k === 'rush'
+            ? !peak()
+            : k === 'boss'
+              ? bossOn()
+              : false;
+/* 事件的規則此刻是否生效（不一定是壞事） */
+const evLive = (k) =>
+  k === 'rush' ? peak() : k === 'taste' ? tasteOn() : k === 'haul' ? haulDay() : k === 'dark' && darkDay();
 const priceX = (big) => unit(big) / ((big ? 30 : 10) * (1 + S.lv.price * 0.15));
 let fxT = 0,
   fxKey = '';
@@ -164,17 +173,19 @@ function drawFx() {
   for (const k of R.ev)
     if (evOn(k)) {
       const h = hurts(k),
-        good = k === 'rush' && peak();
+        good = evLive(k);
       L.push([
         good ? '' : h ? 'bad' : 'idle',
         EV[k][0] +
           (k === 'storm'
             ? ` ${Math.round(R.heat * 100)}%`
-            : good
-              ? ` ${Math.ceil(R.t % 40)}s`
-              : k === 'jam' && brk
-                ? ` ${Math.round(brk.v * 100)}%`
-                : ''),
+            : k === 'taste' && good
+              ? ` ${tasteBig() ? '🐟' : '🍲'} ${Math.ceil(15 - ((dayLen() - R.t) % 15))}s`
+              : k === 'rush' && good
+                ? ` ${Math.ceil(R.t % 40)}s`
+                : k === 'jam' && brk
+                  ? ` ${Math.round(brk.v * 100)}%`
+                  : ''),
       ]);
     }
   if (needWood() && !storm()) L.push([R.heat < 0.5 ? 'bad' : 'idle', `🔥 ${Math.round(R.heat * 100)}%`]);
@@ -206,6 +217,7 @@ function openFx() {
     pct = (v) => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v)) + '%';
   const spdX =
     MX.speed *
+    (darkDay() ? 1.3 : 1) *
     (has('light') ? 1 + cardV('light') / 100 : 1) *
     (kit('porter') ? 0.88 : 1) *
     (has('runner') && !S.carry.n ? 1 + cardV('runner') / 100 : 1) *
@@ -224,8 +236,8 @@ function openFx() {
       MX.grill * (has('fire') ? 3 : 1) * (needWood() ? (R.heat > 0 ? 0.3 + 0.7 * R.heat : 0) : 1),
       S.own.grill,
     ],
-    ['助手速度', MX.staff * (has('wage') ? 2 : 1)],
-    ['助手搬運量', MX.load * (has('seal') ? cardV('seal') : 1)],
+    ['助手速度', darkDay() ? 0 : MX.staff * (has('wage') ? 2 : 1)],
+    ['助手搬運量', MX.load * (has('seal') ? cardV('seal') : 1) * (haulDay() ? 1.5 : 1)],
     ['設備價格', cost({ cost: 1000 }) / 1000, 1, 1],
     ['花錢消災的費用', MX.em, 1, 1],
   ].filter((q) => (q[2] !== undefined ? q[2] : true));
@@ -248,11 +260,11 @@ function openFx() {
         R.ev
           .map((k) =>
             line(
-              hurts(k) && evOn(k) ? 'neg' : k === 'rush' && peak() ? 'on' : 'off',
+              hurts(k) && evOn(k) ? 'neg' : evLive(k) ? 'on' : 'off',
               EV[k][0],
               EV[k][1],
               EV[k][2],
-              hurts(k) && evOn(k) ? '正在影響你' : k === 'rush' && peak() ? '生效中' : '目前沒有影響',
+              hurts(k) && evOn(k) ? '正在影響你' : evLive(k) ? '生效中' : '目前沒有影響',
             ),
           )
           .join(''),

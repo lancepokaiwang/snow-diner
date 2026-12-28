@@ -1755,6 +1755,17 @@ const LANG={en:[["雪原食堂","Snowfield Diner"],
 ["設備故障","Breakdowns"],
 ["鍋子、烤台或櫃台會壞掉，站過去 1.5 秒才能修好","The pot, grill or counter breaks. Stand there 1.5 seconds to fix it"],
 ["尖峰時段","Rush Hour"],
+["雪狐偷湯","Soup Thief Fox"],
+["雪狐會叼走鍋邊的湯，囤越多偷越多，靠近就能趕走","A fox steals cooked soup. The more you stock, the more it takes. Walk up to shoo it away"],
+["大豐收","Big Haul"],
+["魚肉 3 倍、搬運量 1.5 倍，但售價 7 折","Triple fish meat and 1.5x carrying, but prices are 30% off"],
+["換口味","Changing Tastes"],
+["客人每 15 秒輪流想吃湯或魚排，想吃的售價 +60%，另一種 −40%","Every 15 s guests switch between soup and steak. The one they want sells for +60%, the other −40%"],
+["停電","Power Cut"],
+["助手停工，但你的移動速度 +30%、售價 +30%","Helpers stop working, but you move 30% faster and prices are +30%"],
+["雪狐叼走 {} 碗湯","The fox took {0} soups"],
+["趕跑雪狐 +${}","Fox chased off +${0}"],
+["雪狐來偷湯了！快把牠趕走","A fox is after your soup! Shoo it away"],
 ["打倒牠之前售價減半；站到 ⚔️ 攻擊，看到紅圈就閃開","Prices are halved until it falls. Stand on ⚔️ to attack; dodge the red circle"],
 ["一人廚房","One-Chef Kitchen"],
 ["打烊衝刺","Last Call"],
@@ -3440,7 +3451,7 @@ function seatCrowd() {
 seatCrowd();
 addEventListener('resize', seatCrowd);
 const dummy = new THREE.Object3D();
-let advance = 0, /* 還沒離場的已出餐人數 */
+let advance = 0 /* 還沒離場的已出餐人數 */,
   left = 0;
 /* 最前面一位吃飽離場，只有同一縱排往前遞補；他回到隊伍最後面，當成新客人 */
 function leave(n) {
@@ -3639,6 +3650,27 @@ function makeSeal() {
   return g;
 }
 const seals = [0, 1].map(() => ({ g: makeSeal(), on: false, flee: false, t: 0 }));
+function makeFox() {
+  const g = new THREE.Group(),
+    fur = '#f97316';
+  P(new THREE.SphereGeometry(1, 16, 12).scale(0.3, 0.32, 0.6), fur, 0, 0.5, 0, g);
+  P(new THREE.SphereGeometry(1, 14, 10).scale(0.2, 0.2, 0.3), '#fff7ed', 0, 0.42, 0.34, g, 0);
+  P(new THREE.SphereGeometry(1, 16, 12).scale(0.32, 0.28, 0.3), fur, 0, 0.88, 0.58, g);
+  P(coneg(0.13, 0.34).rotateX(Math.PI / 2), '#fff7ed', 0, 0.82, 0.94, g);
+  P(sph(0.055), '#2b2233', 0, 0.83, 1.12, g, 0);
+  [-1, 1].forEach((d) => {
+    P(coneg(0.12, 0.3), fur, d * 0.19, 1.22, 0.52, g);
+    P(sph(0.045), '#2b2233', d * 0.13, 0.95, 0.85, g, 0);
+    for (const z of [-0.32, 0.32]) P(cylg(0.07, 0.06, 0.36), '#7c2d12', d * 0.17, 0.18, z, g);
+  });
+  P(new THREE.SphereGeometry(1, 14, 10).scale(0.2, 0.2, 0.5), fur, 0, 0.68, -0.85, g).rotation.x = 0.5;
+  P(sph(0.17), '#fff7ed', 0, 0.92, -1.22, g);
+  bake(g);
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+const fox = { g: makeFox(), on: false, flee: false, t: 0, eat: 0 };
 const king = makeFish(['#f43f5e', '#fda4af'], '#facc15');
 king.scale.setScalar(2.1);
 king.visible = false;
@@ -3682,6 +3714,7 @@ bake(scene, [
   woodG,
   woods,
   ...seals.map((q) => q.g),
+  fox.g,
   king,
   flame,
   soup,
@@ -4211,6 +4244,12 @@ const storm = () => evOn('storm'),
   bossOn = () => evOn('boss') && S.run.bossHp > 0,
   needWood = () => storm() || has('fire');
 const peak = () => evOn('rush') && S.run.t % 40 < 18;
+const haulDay = () => evOn('haul'),
+  darkDay = () => evOn('dark'),
+  tasteOn = () => evOn('taste') && !!S.own.grill,
+  /* 開店後每 15 秒交換一次，先湯後魚排；為真代表想吃魚排 */
+  tasteBig = () => Math.floor((dayLen() - S.run.t) / 15) % 2 === 1,
+  pileMax = () => (haulDay() ? 200 : 80);
 const fameUp = () => Math.min(cardV('fame', 1), Math.floor((S.run.fame || 0) / 100) * cardV('fame'));
 const unit = (big) => {
   let v = (big ? 30 : 10) * (1 + S.lv.price * 0.15);
@@ -4225,6 +4264,9 @@ const unit = (big) => {
     if (!big && kit('fisher')) v *= 0.8;
     if (evOn('rush')) v *= peak() ? 2 : 0.8;
     if (bossOn()) v *= 0.5;
+    if (haulDay()) v *= 0.7;
+    if (darkDay()) v *= 1.3;
+    if (tasteOn()) v *= tasteBig() === !!big ? 1.6 : 0.6;
     if (has('hunter') && S.run.ev.includes('boss') && S.run.bossHp <= 0) v *= 2;
     if (!big && has('stew')) v *= cardV('stew');
     if (big && has('dock')) v *= 1 + cardV('dock') / 100;
@@ -5180,6 +5222,7 @@ function resetWorld(keep) {
     q.on = q.flee = q.g.visible = false;
     q.t = 0;
   });
+  foxReset(0);
   stun = 0;
   slam = 5;
   input.x = input.z = 0;
@@ -6390,7 +6433,7 @@ function startDay() {
     R.bossHp = Math.round(R.bossHp * 0.6);
     R.trap = false;
   }
-  if (has('wage')) {
+  if (has('wage') && !R.ev.includes('dark')) {
     const w = Math.round((goal() * cardV('wage')) / 100);
     if (S.money >= w) S.money -= w;
     else {
@@ -6402,6 +6445,7 @@ function startDay() {
     q.on = q.flee = q.sit = q.g.visible = false;
     q.t = rnd(0, 3);
   });
+  foxReset(rnd(1, 4));
   brk = null;
   brkT = 5;
   stun = 0;
@@ -6414,7 +6458,7 @@ const emCost = () => Math.max(20, Math.round((goal() * 0.03 * Math.pow(1.5, S.ru
 const inTrouble = () =>
   !!S.run &&
   S.run.phase === 'play' &&
-  (!!brk || seals.some((q) => q.on && !q.flee) || (needWood() && S.run.heat < 0.5));
+  (!!brk || foxNear() || seals.some((q) => q.on && !q.flee) || (needWood() && S.run.heat < 0.5));
 function emergency() {
   if (!inTrouble() || S.money < emCost()) return;
   const c = emCost();
@@ -6426,6 +6470,7 @@ function emergency() {
     brkT = rnd(9, 13);
   }
   for (const q of seals) if (q.on) q.flee = true;
+  if (foxNear()) foxFlee();
   if (needWood()) S.run.heat = 1;
   workers.forEach((w) => (w.e = 1));
   sfx('rescue');
@@ -6440,12 +6485,21 @@ $('emBtn').onclick = () => {
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'e' && !e.repeat && !anyModal() && !onTitle) emergency();
 });
+const EVSFX = {
+  storm: 'storm',
+  seal: 'evseal',
+  jam: 'evjam',
+  rush: 'evrush',
+  fox: 'evseal',
+  haul: 'evrush',
+  taste: 'evrush',
+  dark: 'evjam',
+};
 function dayIntro() {
   sfx('day');
   {
     const k = S.run.ev[0];
-    if (k && k !== 'boss')
-      setTimeout(() => sfx({ storm: 'storm', seal: 'evseal', jam: 'evjam', rush: 'evrush' }[k]), 900);
+    if (k && k !== 'boss') setTimeout(() => sfx(EVSFX[k]), 900);
     else if (!k && S.run.day > 1) setTimeout(() => sfx('calm'), 900);
   }
   const R = S.run,
@@ -7170,7 +7224,7 @@ const cap = () => {
     ((S.own.bag ? 30 : 12) + S.lv.bag * 4 + dx('bag') * 8 + (kit('porter') ? 10 : 0)) *
     (has('big') ? cardV('big') : 1) *
     (S.run ? MX.cap : 1);
-  return Math.floor(has('light') ? Math.min(cardV('light', 1), c) : c);
+  return Math.floor((has('light') ? Math.min(cardV('light', 1), c) : c) * (haulDay() ? 1.5 : 1));
 };
 const sealSit = () => seals.some((q) => q.on && q.sit && !q.flee),
   bad = (k) => !!brk && brk.k === k,
@@ -7210,6 +7264,7 @@ function update(dt) {
     7.25 *
     (1 + S.lv.speed * 0.08) *
     (S.run ? MX.speed : 1) *
+    (darkDay() ? 1.3 : 1) *
     (has('light') ? 1 + cardV('light') / 100 : 1) *
     (kit('porter') ? 0.88 : 1) *
     (has('runner') && !S.carry.n ? 1 + cardV('runner') / 100 : 1) *
@@ -7295,7 +7350,12 @@ function update(dt) {
         }
         S.pile = Math.max(
           S.pile,
-          Math.min(80, S.pile + Math.round(f.n * (f.gold ? 8 : 2) * (S.run ? MX.meat : 1)) + dx('saw2') + dx('saw3')),
+          Math.min(
+            pileMax(),
+            S.pile +
+              (Math.round(f.n * (f.gold ? 8 : 2) * (S.run ? MX.meat : 1)) + dx('saw2') + dx('saw3')) *
+                (haulDay() ? 3 : 1),
+          ),
         );
         burst(f.g.position, '#e0485a', 10);
       } else burst(f.g.position, '#ffffff', 5);
@@ -7452,7 +7512,7 @@ function update(dt) {
         sfx('wake');
         crisis();
       }
-      if (w.nap || cold()) {
+      if (w.nap || cold() || darkDay()) {
         w.g.userData.anim(false, false, dt);
         for (const q in w.sts || {}) w.sts[q].set(0);
         continue;
@@ -7714,7 +7774,8 @@ const JOBS = {
 const HOMEJOB = { helper: 'meat', waiter: 'dish', angler: 'tuna', server: 'steak' },
   CLERK = [V(-2.9, 0, 4.8), V(-4.2, 0, 5.9)],
   trained = (n) => (S.lv.train || 0) >= n;
-const loadOf = (id) => Math.floor((8 + 4 * dx(id)) * (has('seal') ? cardV('seal') : 1) * (S.run ? MX.load : 1));
+const loadOf = (id) =>
+  Math.floor((8 + 4 * dx(id)) * (has('seal') ? cardV('seal') : 1) * (S.run ? MX.load : 1) * (haulDay() ? 1.5 : 1));
 /* 員工上菜也能觸發「整批出清」與「連擊上菜」 */
 let staffN = 0;
 function staffPlate(k) {
@@ -7807,7 +7868,8 @@ function work(w) {
 /* 囤貨：訓練 2 級後，櫃台在「等一下會更好賣」時先不賣。最後 12 秒一定全賣 */
 let selling = false;
 function holdWhy() {
-  if (!S.run || onTitle || !trained(2) || S.noHold || has('solo') || !STAFF.some((k) => S.own[k])) return '';
+  if (!S.run || onTitle || !trained(2) || S.noHold || darkDay() || has('solo') || !STAFF.some((k) => S.own[k]))
+    return '';
   const R = S.run,
     t = R.t,
     n = S.sell + S.sellSteak,
@@ -7839,7 +7901,7 @@ function holdWhy() {
 }
 /* 自動應變：訓練 3 級 */
 function autoCare(dt) {
-  if (!S.run || !trained(3) || has('solo') || !workers.some((w) => w.g.visible && !w.nap)) return;
+  if (!S.run || !trained(3) || darkDay() || has('solo') || !workers.some((w) => w.g.visible && !w.nap)) return;
   if (brk) {
     brk.v += dt / 7;
     if (brk.v >= 1) {
@@ -7855,6 +7917,7 @@ function autoCare(dt) {
       q.flee = true;
       sfx('shoo');
     }
+  if (foxNear() && fox.eat > 2) foxFlee();
   if (needWood() && S.run.heat > 0 && S.run.heat < 0.55)
     S.run.heat = Math.min(1, S.run.heat + (dt * MX.cold) / (storm() ? 13 : 22));
 }
@@ -7901,6 +7964,8 @@ function cues() {
   edge('peak', peak(), 'bell');
   edge('brk', !!brk, 'alarm');
   edge('seal', sealSit(), 'bark');
+  edge('fox', foxNear(), 'evseal');
+  edge('taste', tasteOn() && tasteBig(), 'bell');
   edge('cold', needWood() && S.run.heat < 0.35, 'alarm');
   edge('boss', bossOn(), 'roar');
   edge('rage', bossOn() && S.run.bossHp < (S.run.bossMax || 500) / 2, 'rage');
@@ -8041,6 +8106,7 @@ function events(dt) {
       q.g.visible = false;
     }
   }
+  foxStep(dt);
   /* 魚王 */
   const on = bossOn();
   king.visible = on;
@@ -8113,6 +8179,7 @@ function hint() {
     if (c === 'wood') return '把木柴送去「下鍋」添火';
     if (brk) return '設備故障！站到紅色標籤處修理';
     if (sealSit()) return '海豹佔住櫃台，賣不出去！快把牠趕走';
+    if (foxNear()) return '雪狐來偷湯了！快把牠趕走';
     if (needWood() && R.heat < 0.35) return '爐火快熄了！去搬木柴 🪵';
     if (workers.some((w) => w.g.visible && w.nap)) return '助手睡著了 💤 靠近叫醒';
     if (peak()) return '尖峰時段，售價 2 倍，快上菜！';
@@ -8142,6 +8209,66 @@ function hint() {
 const look = V(0, 0, 0);
 let lastDt = 0.016;
 
+/* ==== 13b-fox.js ==== */
+/* ---------- 雪狐 ----------
+   湯夠多才會來，走到鍋邊停 3 秒就叼走四分之一；靠近就會逃走 */
+const FOXAT = V(4.6, 0, -1.6),
+  FOXHOME = V(9.5, 0, -1.6);
+const foxNear = () => fox.on && !fox.flee;
+function foxReset(t) {
+  fox.on = fox.flee = fox.g.visible = false;
+  fox.eat = 0;
+  fox.t = t;
+}
+function foxFlee() {
+  fox.flee = true;
+  sfx('shoo');
+}
+function foxStep(dt) {
+  if (!evOn('fox')) {
+    if (fox.on) foxReset(0);
+    return;
+  }
+  const g = fox.g;
+  if (!fox.on) {
+    fox.t -= dt;
+    if (fox.t > 0 || S.out < 10) return;
+    fox.on = g.visible = true;
+    fox.flee = false;
+    fox.eat = 0;
+    g.position.copy(FOXHOME);
+  }
+  const d = (fox.flee ? FOXHOME : FOXAT).clone().sub(g.position).setY(0),
+    len = d.length();
+  if (len > 0.2) {
+    g.position.addScaledVector(d, Math.min(1, ((fox.flee ? 9 : 3.2) * dt) / len));
+    g.position.y = Math.abs(Math.sin(clock * 11)) * 0.15;
+    g.rotation.y = Math.atan2(d.x, d.z);
+  } else if (fox.flee) {
+    foxReset(rnd(6, 10));
+    return;
+  } else {
+    g.position.y = 0;
+    g.rotation.y = -Math.PI / 2;
+    fox.eat += dt;
+    if (fox.eat >= 3) {
+      const k = Math.min(40, Math.ceil(S.out * 0.25));
+      S.out -= k;
+      fly(COL.dish, V(3.2, 1.2, -1.6), g.position.clone().setY(1));
+      if (k) toast(`雪狐叼走 ${k} 碗湯`);
+      foxFlee();
+      return;
+    }
+  }
+  if (!fox.flee && near(hero.position, g.position, 1.5)) {
+    S.money += 40;
+    earn(40);
+    burst(g.position.clone().setY(1), '#ffffff', 12);
+    toast('趕跑雪狐 +$40');
+    foxFlee();
+  }
+}
+
 /* ==== 14-hud.js ==== */
 /* 早晨 → 中午 → 黃昏的光線 */
 const SKY = [
@@ -8153,7 +8280,8 @@ const SKY = [
   SKYT = [0, 0.4, 0.8, 1],
   tc = new THREE.Color(),
   stormC = new THREE.Color('#aebfd2');
-let stormK = 0;
+let stormK = 0,
+  darkK = 0;
 function ambience() {
   const k = onTitle ? 0.68 : S.run ? 1 - S.run.t / dayLen() : 0.5 - 0.5 * Math.cos((clock / 120) * Math.PI);
   let i = 0;
@@ -8161,14 +8289,15 @@ function ambience() {
   const f = THREE.MathUtils.clamp((k - SKYT[i]) / (SKYT[i + 1] - SKYT[i]), 0, 1),
     mix = (n) => tc.copy(SKY[i][n]).lerp(SKY[i + 1][n], f);
   stormK += ((storm() ? 1 : 0) - stormK) * Math.min(1, lastDt * 1.5);
+  darkK += ((darkDay() ? 1 : 0) - darkK) * Math.min(1, lastDt * 2);
   scene.background.copy(mix(0)).lerp(stormC, stormK * 0.8);
   scene.fog.color.copy(scene.background);
   scene.fog.near = 40 - stormK * 14;
   scene.fog.far = 80 - stormK * 22;
   sun.color.copy(mix(1));
   hemi.color.copy(mix(2));
-  sun.intensity = (1.9 - Math.max(0, k - 0.7) * 1.6) * (1 - stormK * 0.45);
-  const night = THREE.MathUtils.clamp((k - 0.55) * 2.6 + stormK * 0.6, 0, 1);
+  sun.intensity = (1.9 - Math.max(0, k - 0.7) * 1.6) * (1 - stormK * 0.45) * (1 - darkK * 0.5);
+  const night = THREE.MathUtils.clamp((k - 0.55) * 2.6 + stormK * 0.6 + darkK * 0.8, 0, 1);
   glowM.opacity = night * 0.75;
   sun.position.x = 8 - k * 14;
   for (let n = 0; n < SN; n++) {
@@ -8205,6 +8334,7 @@ function ambience() {
   if (!S.run) {
     king.visible = danger.visible = false;
     seals.forEach((q) => (q.g.visible = false));
+    fox.g.visible = false;
   }
   const pulse = 1 + Math.sin(clock * 5) * 0.06;
   for (const p of pads) if (p.open) p.ring.scale.setScalar(S.money >= cost(p) - (S.paid[p.id] || 0) ? pulse * 1.05 : 1);
@@ -8233,6 +8363,7 @@ function drawMarks() {
     if (brk) put(brk.p, 1.8, `🔧 故障 ${Math.round(brk.v * 100)}%`);
     for (const w of workers) if (w.g.visible && w.nap) put(w.g.position, 1.4, '💤 叫醒');
     for (const q of seals) if (q.on && !q.flee) put(q.g.position, 2.4, '🦭 趕走');
+    if (foxNear()) put(fox.g.position, 1.9, '🦊 趕走');
     if (needWood() && S.run.heat < 0.35) put(V(0, 0, -1.4), 2.8, S.run.heat <= 0 ? '爐火熄了' : '快添柴');
   }
   for (; n < marks.length; n++) marks[n].style.display = 'none';
@@ -8287,11 +8418,16 @@ const hurts = (k) =>
       ? sealSit()
       : k === 'jam'
         ? !!brk
-        : k === 'rush'
-          ? !peak()
-          : k === 'boss'
-            ? bossOn()
-            : false;
+        : k === 'fox'
+          ? foxNear()
+          : k === 'rush'
+            ? !peak()
+            : k === 'boss'
+              ? bossOn()
+              : false;
+/* 事件的規則此刻是否生效（不一定是壞事） */
+const evLive = (k) =>
+  k === 'rush' ? peak() : k === 'taste' ? tasteOn() : k === 'haul' ? haulDay() : k === 'dark' && darkDay();
 const priceX = (big) => unit(big) / ((big ? 30 : 10) * (1 + S.lv.price * 0.15));
 let fxT = 0,
   fxKey = '';
@@ -8309,17 +8445,19 @@ function drawFx() {
   for (const k of R.ev)
     if (evOn(k)) {
       const h = hurts(k),
-        good = k === 'rush' && peak();
+        good = evLive(k);
       L.push([
         good ? '' : h ? 'bad' : 'idle',
         EV[k][0] +
           (k === 'storm'
             ? ` ${Math.round(R.heat * 100)}%`
-            : good
-              ? ` ${Math.ceil(R.t % 40)}s`
-              : k === 'jam' && brk
-                ? ` ${Math.round(brk.v * 100)}%`
-                : ''),
+            : k === 'taste' && good
+              ? ` ${tasteBig() ? '🐟' : '🍲'} ${Math.ceil(15 - ((dayLen() - R.t) % 15))}s`
+              : k === 'rush' && good
+                ? ` ${Math.ceil(R.t % 40)}s`
+                : k === 'jam' && brk
+                  ? ` ${Math.round(brk.v * 100)}%`
+                  : ''),
       ]);
     }
   if (needWood() && !storm()) L.push([R.heat < 0.5 ? 'bad' : 'idle', `🔥 ${Math.round(R.heat * 100)}%`]);
@@ -8351,6 +8489,7 @@ function openFx() {
     pct = (v) => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v)) + '%';
   const spdX =
     MX.speed *
+    (darkDay() ? 1.3 : 1) *
     (has('light') ? 1 + cardV('light') / 100 : 1) *
     (kit('porter') ? 0.88 : 1) *
     (has('runner') && !S.carry.n ? 1 + cardV('runner') / 100 : 1) *
@@ -8369,8 +8508,8 @@ function openFx() {
       MX.grill * (has('fire') ? 3 : 1) * (needWood() ? (R.heat > 0 ? 0.3 + 0.7 * R.heat : 0) : 1),
       S.own.grill,
     ],
-    ['助手速度', MX.staff * (has('wage') ? 2 : 1)],
-    ['助手搬運量', MX.load * (has('seal') ? cardV('seal') : 1)],
+    ['助手速度', darkDay() ? 0 : MX.staff * (has('wage') ? 2 : 1)],
+    ['助手搬運量', MX.load * (has('seal') ? cardV('seal') : 1) * (haulDay() ? 1.5 : 1)],
     ['設備價格', cost({ cost: 1000 }) / 1000, 1, 1],
     ['花錢消災的費用', MX.em, 1, 1],
   ].filter((q) => (q[2] !== undefined ? q[2] : true));
@@ -8393,11 +8532,11 @@ function openFx() {
         R.ev
           .map((k) =>
             line(
-              hurts(k) && evOn(k) ? 'neg' : k === 'rush' && peak() ? 'on' : 'off',
+              hurts(k) && evOn(k) ? 'neg' : evLive(k) ? 'on' : 'off',
               EV[k][0],
               EV[k][1],
               EV[k][2],
-              hurts(k) && evOn(k) ? '正在影響你' : k === 'rush' && peak() ? '生效中' : '目前沒有影響',
+              hurts(k) && evOn(k) ? '正在影響你' : evLive(k) ? '生效中' : '目前沒有影響',
             ),
           )
           .join(''),

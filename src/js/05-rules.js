@@ -519,6 +519,12 @@ const storm = () => evOn('storm'),
   bossOn = () => evOn('boss') && S.run.bossHp > 0,
   needWood = () => storm() || has('fire');
 const peak = () => evOn('rush') && S.run.t % 40 < 18;
+const haulDay = () => evOn('haul'),
+  darkDay = () => evOn('dark'),
+  tasteOn = () => evOn('taste') && !!S.own.grill,
+  /* 開店後每 15 秒交換一次，先湯後魚排；為真代表想吃魚排 */
+  tasteBig = () => Math.floor((dayLen() - S.run.t) / 15) % 2 === 1,
+  pileMax = () => (haulDay() ? 200 : 80);
 const fameUp = () => Math.min(cardV('fame', 1), Math.floor((S.run.fame || 0) / 100) * cardV('fame'));
 const unit = (big) => {
   let v = (big ? 30 : 10) * (1 + S.lv.price * 0.15);
@@ -533,6 +539,9 @@ const unit = (big) => {
     if (!big && kit('fisher')) v *= 0.8;
     if (evOn('rush')) v *= peak() ? 2 : 0.8;
     if (bossOn()) v *= 0.5;
+    if (haulDay()) v *= 0.7;
+    if (darkDay()) v *= 1.3;
+    if (tasteOn()) v *= tasteBig() === !!big ? 1.6 : 0.6;
     if (has('hunter') && S.run.ev.includes('boss') && S.run.bossHp <= 0) v *= 2;
     if (!big && has('stew')) v *= cardV('stew');
     if (big && has('dock')) v *= 1 + cardV('dock') / 100;

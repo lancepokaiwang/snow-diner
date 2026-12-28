@@ -398,3 +398,32 @@ test('獎勵：達標才發，加碼失敗一起失去', () => {
 test('舊存檔袋子裡的 none 會被略過', () => {
   assert.equal(game()("S.run.bag = ['none']; drawEvents(1).includes('none')"), false);
 });
+
+/* ---------- 新事件 ---------- */
+const evDay = (g, k, t = 80) => g(`S.run.ev = ['${k}']; S.run.t = ${t}; S.own.grill = true; recalc(); 1`);
+test('大豐收售價 7 折、停電售價 +30%', () => {
+  const g = game();
+  evDay(g, 'haul');
+  assert.deepEqual(g('[unit(false), unit(true)]'), [7, 21]);
+  evDay(g, 'dark');
+  assert.deepEqual(g('[unit(false), unit(true)]'), [13, 39]);
+});
+
+test('換口味：每 15 秒交換，先湯後魚排', () => {
+  const g = game();
+  evDay(g, 'taste', 80);
+  assert.deepEqual(g('[unit(false), unit(true)]'), [16, 18]);
+  evDay(g, 'taste', 70);
+  assert.deepEqual(g('[unit(false), unit(true)]'), [6, 48]);
+});
+
+test('換口味當天拆掉烤台，湯維持原價', () => {
+  const g = game();
+  evDay(g, 'taste', 70);
+  assert.equal(g('S.own.grill = false; unit(false)'), 10);
+});
+
+test('每種事件的名稱與說明都有英文', () => {
+  const left = game()("CFG.lang = 'en'; Object.values(EV).flatMap((e) => [tr(e[1]), tr(e[2])]).filter((t) => /[\\u3400-\\u9fff]/.test(t))");
+  assert.deepEqual(left, []);
+});

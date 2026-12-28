@@ -23,7 +23,7 @@ function startDay() {
     R.bossHp = Math.round(R.bossHp * 0.6);
     R.trap = false;
   }
-  if (has('wage')) {
+  if (has('wage') && !R.ev.includes('dark')) {
     const w = Math.round((goal() * cardV('wage')) / 100);
     if (S.money >= w) S.money -= w;
     else {
@@ -35,6 +35,7 @@ function startDay() {
     q.on = q.flee = q.sit = q.g.visible = false;
     q.t = rnd(0, 3);
   });
+  foxReset(rnd(1, 4));
   brk = null;
   brkT = 5;
   stun = 0;
@@ -47,7 +48,7 @@ const emCost = () => Math.max(20, Math.round((goal() * 0.03 * Math.pow(1.5, S.ru
 const inTrouble = () =>
   !!S.run &&
   S.run.phase === 'play' &&
-  (!!brk || seals.some((q) => q.on && !q.flee) || (needWood() && S.run.heat < 0.5));
+  (!!brk || foxNear() || seals.some((q) => q.on && !q.flee) || (needWood() && S.run.heat < 0.5));
 function emergency() {
   if (!inTrouble() || S.money < emCost()) return;
   const c = emCost();
@@ -59,6 +60,7 @@ function emergency() {
     brkT = rnd(9, 13);
   }
   for (const q of seals) if (q.on) q.flee = true;
+  if (foxNear()) foxFlee();
   if (needWood()) S.run.heat = 1;
   workers.forEach((w) => (w.e = 1));
   sfx('rescue');
@@ -73,12 +75,21 @@ $('emBtn').onclick = () => {
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'e' && !e.repeat && !anyModal() && !onTitle) emergency();
 });
+const EVSFX = {
+  storm: 'storm',
+  seal: 'evseal',
+  jam: 'evjam',
+  rush: 'evrush',
+  fox: 'evseal',
+  haul: 'evrush',
+  taste: 'evrush',
+  dark: 'evjam',
+};
 function dayIntro() {
   sfx('day');
   {
     const k = S.run.ev[0];
-    if (k && k !== 'boss')
-      setTimeout(() => sfx({ storm: 'storm', seal: 'evseal', jam: 'evjam', rush: 'evrush' }[k]), 900);
+    if (k && k !== 'boss') setTimeout(() => sfx(EVSFX[k]), 900);
     else if (!k && S.run.day > 1) setTimeout(() => sfx('calm'), 900);
   }
   const R = S.run,

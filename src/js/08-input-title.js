@@ -104,6 +104,7 @@ function resetWorld(keep) {
     q.on = q.flee = q.g.visible = false;
     q.t = 0;
   });
+  foxReset(0);
   stun = 0;
   slam = 5;
   input.x = input.z = 0;
