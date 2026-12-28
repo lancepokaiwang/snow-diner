@@ -519,11 +519,13 @@ const storm = () => evOn('storm'),
   bossOn = () => evOn('boss') && S.run.bossHp > 0,
   needWood = () => storm() || has('fire');
 const peak = () => evOn('rush') && S.run.t % 40 < 18;
+/* 打烊清倉會暫時改掉 R.t，這時用 tasteT 記住真正的時間 */
+let tasteT = null;
 const haulDay = () => evOn('haul'),
   darkDay = () => evOn('dark'),
   tasteOn = () => evOn('taste') && !!S.own.grill,
   /* 開店後每 15 秒交換一次，先湯後魚排；為真代表想吃魚排 */
-  tasteBig = () => Math.floor((dayLen() - S.run.t) / 15) % 2 === 1,
+  tasteBig = (t = tasteT ?? S.run.t) => Math.floor((dayLen() - t) / 15) % 2 === 1,
   pileMax = () => (haulDay() ? 200 : 80);
 const fameUp = () => Math.min(cardV('fame', 1), Math.floor((S.run.fame || 0) / 100) * cardV('fame'));
 const unit = (big) => {

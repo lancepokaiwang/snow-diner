@@ -444,3 +444,13 @@ test('花錢消災：沒有事件也沒有獎勵，事件放回袋子，不算�
     [[], '', [], 0, ['fox', 'jam']],
   );
 });
+
+test('難度 5 以上，明天的選項不會出現今天剛遇過的事件', () => {
+  for (const own of [{}, { grill: true, helper: true, waiter: true }])
+    assert.equal(
+      game()(`let bad = 0; for (let i = 0; i < 300; i++) { S = freshRun(5); Object.assign(S.own, ${JSON.stringify(own)});
+        for (let d = 2; d <= 6; d++) { planDay(d); if (S.run.road.some((o) => o.ev.some((k) => S.run.ev.includes(k)))) bad++;
+          takeRoad(i % 2); S.run.ev = S.run.next; } } bad`),
+      0,
+    );
+});

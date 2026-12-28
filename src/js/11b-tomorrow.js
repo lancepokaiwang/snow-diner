@@ -10,8 +10,11 @@ function drawEvents(n, skip = []) {
       !out.includes(k) &&
       (!EVOK[k] || EVOK[k]()) &&
       !EVBAN.some((b) => b.includes(k) && b.some((q) => out.includes(q)));
+  /* 盡量避開今天的事件，真的沒得選才重複 */
+  const last = (f) => R.bag.map(f).lastIndexOf(true),
+    fresh1 = (k) => ok(k) && !R.ev.includes(k);
   while (out.length < n) {
-    let i = R.bag.map(ok).lastIndexOf(true);
+    let i = last(fresh1);
     if (i < 0) {
       /* 補齊袋子裡缺的事件；還沒輪到的留在尾端，先被抽到 */
       const more = Object.keys(EV)
@@ -20,7 +23,8 @@ function drawEvents(n, skip = []) {
         .sort((a, b) => a[0] - b[0])
         .map((k) => k[1]);
       R.bag = more.concat(R.bag);
-      i = R.bag.map(ok).lastIndexOf(true);
+      i = last(fresh1);
+      if (i < 0) i = last(ok);
       if (i < 0) break;
     }
     out.push(R.bag.splice(i, 1)[0]);
@@ -103,9 +107,10 @@ function showRoad() {
   const R = S.run;
   fixRoad();
   save();
-  /* 擋掉連點：選過一次後 road 就清空了 */
+  /* 擋掉連點：選過一次後 road 就清空了；剛打開的 0.4 秒內不收，避免點卡片的第二下落在選項上 */
+  const opened = performance.now();
   const once = (fn) => () => {
-      if (!R.road.length || S.run !== R) return;
+      if (!R.road.length || S.run !== R || performance.now() - opened < 400) return;
       fn();
       nextDay();
     },

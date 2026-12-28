@@ -204,6 +204,10 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 - 音樂與音效的聽感，只量過音量與選曲。
 - 真人遊玩的難度，數據全部來自機器人。
 
+### 耐玩性擴充
+
+設計見 `docs/superpowers/specs/2026-12-27-replayability-design.md`，分四階段。第一階段（明天二選一、四種新事件）已實作，**平衡模擬還沒跑**，第 7 節的數字都是加入前的。跑完模擬並調整後再做第二階段（流派與新卡）。
+
 ### D. 可改善的程式品質
 
 - 成就、卡片、同步已有斷言（`tests/rules.test.mjs`、`tests/link.test.mjs`）。瀏覽器測試中其餘 11 支仍多半只印數值，改動時用 `_env.py` 的 `check(名稱, 得到, 應為)` 補上。

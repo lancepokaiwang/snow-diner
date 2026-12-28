@@ -339,8 +339,8 @@ function update(dt) {
     w.g.visible = !!S.own[w.id] && !has('solo') && !(S.run && S.run.strike);
     if (!w.g.visible) continue;
     if (S.run) {
-      if (!has('wage') && (S.run.lv >= 4 || has('late')) && w.e > 0) w.e -= dt / 38;
-      w.nap = w.e <= 0;
+      if (!has('wage') && (S.run.lv >= 4 || has('late')) && w.e > 0 && !darkDay()) w.e -= dt / 38;
+      w.nap = w.e <= 0 && !darkDay();
       w.g.rotation.z = w.nap ? 1.2 : 0;
       w.g.position.y = w.nap ? 0.35 : 0;
       if (w.nap && near(hero.position, w.g.position, 1.4)) {
@@ -764,10 +764,12 @@ function closeOut() {
     n = S.sell + S.sellSteak;
   if (n > 0 && !sealSit() && !bad('till')) {
     const t = R.t;
+    tasteT = Math.max(t, 0.01);
     R.t = 40;
     recalc();
     const g = Math.round((S.sell * unit(false) + S.sellSteak * unit(true)) * 0.8);
     R.t = t;
+    tasteT = null;
     S.sell = S.sellSteak = 0;
     S.served += n;
     R.fame = (R.fame || 0) + n;

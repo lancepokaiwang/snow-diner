@@ -44,6 +44,11 @@ with sync_playwright() as p:
     check('大豐收魚肉可堆到 200', D("NEW('haul');S.pile=198;spawnFish(false);fishes[0].n=3;fishes[0].hit=7;fishes[0].g.position.z=END;update(1/30);return S.pile"), 200)
     check('隔天背包變小，手上的餐點留著也放得下', D("NEW('haul');S.carry={type:'dish',n:18};S.run.next=[];startDay();RUN(.2);const a=S.carry.n;hero.position.set(sellZone.x,0,sellZone.z);RUN(3);return [a,S.carry.n]"), [18, 0])
 
+    check('停電時助手不會睡著', D(f"NEW('dark',{TEAM});S.run.lv=4;workers.forEach(w=>w.e=.01);RUN(3);return [workers.some(w=>w.g.visible&&w.nap),/叫醒/.test(hint())]"), [False, False])
+    # 營業 110 秒時，最後一段想吃魚排；打烊清倉要照最後的口味算
+    check('打烊清倉照最後的口味計價', D("NEW('taste',{grill:true},['late']);S.run.rar={late:1};const n=dayLen();S.run.t=0;S.run.earned=0;S.sell=0;S.sellSteak=10;recalc();closeOut();return [n,S.run.earned]"), [110, 384])
+    check('90 秒的打烊清倉不變', D("NEW('taste',{grill:true});S.run.t=0;S.run.earned=0;S.sell=0;S.sellSteak=10;closeOut();return S.run.earned"), 384)
+
     for k in ('fox', 'haul', 'taste', 'dark'):
         raw(f"(()=>{{const NEW={NEW};CFG.lang='zh';NEW('{k}',{TEAM});S.out=40;fox.t=0;for(let i=0;i<60;i++)update(1/30);fxT=0;hud();hint();openFx();return 1}})()")
         pg.wait_for_timeout(200)

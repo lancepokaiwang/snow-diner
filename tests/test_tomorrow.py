@@ -31,10 +31,23 @@ with sync_playwright() as p:
     pg.locator('.draw').first.click()
     pg.wait_for_selector('.road')
     check('選完卡片後出現兩個選項，天數不變', [pg.locator('.road').count(), int(D('return S.run.day'))], [2, 3])
+    pg.wait_for_timeout(450)
     pg.locator('.road').nth(1).click()
     check('選第二個就開店', D(state), [4, 'play', ['jam'], 'rare', 0])
 
-    D(CLOSE % 1 + 'S.run.picks=0;showCards();const b=document.querySelector(".road");b.click();b.click();')
+    # 減少動態效果時選卡沒有延遲，第二下會落在剛出現的選項上
+    D(CLOSE % 1)
+    pg.wait_for_timeout(200)
+    box = pg.locator('.draw').nth(1).bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    pg.mouse.click(x, y)
+    pg.wait_for_timeout(120)
+    pg.mouse.click(x, y)
+    check('連點最後一張卡，不會順便選了明天', D(state), [3, 'cards', [], '', 2])
+
+    D(CLOSE % 1 + 'S.run.picks=0;showCards();')
+    pg.wait_for_timeout(450)
+    D('const b=document.querySelector(".road");b.click();b.click();')
     check('連點兩次只前進一天', D(state), [4, 'play', ['fox'], 'card', 0])
 
     D(CLOSE % 1 + 'S.run.picks=0;showCards();save();')
@@ -53,6 +66,7 @@ with sync_playwright() as p:
 
     D(CLOSE % 1 + 'S.run.picks=0;showCards();')
     cost = int(D('return preCost()'))
+    pg.wait_for_timeout(450)
     pg.locator('#dlgIn button', has_text='花錢消災').click()
     check('花錢消災：沒有事件與獎勵，只扣一次', D(state + '.concat(5000-S.money)'), [4, 'play', [], '', 0, cost])
     D(CLOSE % 1 + "S.run.picks=0;S.run.road=[{ev:[],rw:''},{ev:['fox'],rw:'card'}];showCards();")
