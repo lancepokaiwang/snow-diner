@@ -30,6 +30,7 @@ function game() {
       // 後半段是讀檔與建立場景物件，這裡用不到
       pick('06-achievements.js', /^[\s\S]*?^const saveMeta = [\s\S]*?^\};/m),
       pick('11-run-flow.js', /^const used2 = .*$/m),
+      pick('11-run-flow.js', /^const UPODDS = .*$/m),
       pick('11-run-flow.js', /^function roll\(\) \{[\s\S]*?^\}/m),
       'S = freshRun(); popping = true;',
     ].join('\n;'),
@@ -206,12 +207,36 @@ test('抽卡：一人廚房之後不會再出現助手類', () => {
 });
 
 test('抽卡：已有的卡只以更高稀有度出現，地下錢莊不重複', () => {
-  // 卡池大時已有的卡幾乎抽不到（排序加 0.35），所以縮到只剩四張來測
+  // 縮到只剩四張，每種可能都抽得到
   const seen = game()(`CARDS.splice(0, CARDS.length, ...['x01', 'loan', 'combo', 'x02'].map((id) => CARD[id]));
     S.run.cards = ['x01', 'loan', 'combo']; S.run.rar = { x01: 1, loan: 0, combo: 3 };
-    const out = new Set(); for (let i = 0; i < 2000; i++) { roll(); S.run.offer.forEach((o) => out.add(o.id + o.r)); }
+    const out = new Set(); for (let i = 0; i < 2000; i++) { roll(); const o = S.run.offer; o.forEach((c) => out.add(c.id + c.r));
+      if (new Set(o.map((c) => c.id)).size < o.length) out.add('同一張重複'); }
     [...out].sort()`);
   assert.deepEqual(seen, ['x012', 'x013', 'x020', 'x021', 'x022', 'x023']);
+});
+
+// 回傳 [有升級卡的比例, 一次出現兩張以上升級卡的次數, 張數不對或重複的次數]
+const upgrades = (g, lv, own, rar) =>
+  g(`META.lv = ${lv}; (() => { const N = 4000; let hit = 0, multi = 0, bad = 0;
+    for (let i = 0; i < N; i++) {
+      S.run.cards = CARDS.filter((c) => c.lv < META.lv && c.id !== 'loan' && !dead(c)).map((c) => [Math.random(), c.id])
+        .sort((a, b) => a[0] - b[0]).slice(0, ${own}).map((c) => c[1]);
+      S.run.rar = Object.fromEntries(S.run.cards.map((id) => [id, ${rar}])); roll();
+      const o = S.run.offer, n = o.filter((c) => S.run.cards.includes(c.id)).length;
+      hit += n > 0; multi += n > 1; bad += o.length !== 3 || new Set(o.map((c) => c.id)).size !== 3;
+    } return [hit / N, multi, bad]; })()`);
+
+test('抽卡：約四次有一次出現已有卡片的升級版，每次最多一張', () => {
+  for (const lv of [1, 7]) {
+    const [rate, multi, bad] = upgrades(game(), lv, 6, 0);
+    assert.ok(rate > 0.19 && rate < 0.29, `難度 ${lv} 比例 ${rate}`);
+    assert.deepEqual([multi, bad], [0, 0]);
+  }
+});
+
+test('抽卡：已有的卡都是傳說時，不會出現升級版', () => {
+  assert.deepEqual(upgrades(game(), 7, 6, 3), [0, 0, 0]);
 });
 
 test('稀有度機率每一列加起來是 100，加碼越多傳說越多', () => {
