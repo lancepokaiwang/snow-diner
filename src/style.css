@@ -295,6 +295,25 @@ button.pill:active {
   font-size: 14px;
   margin: 8px 0;
 }
+/* 明天二選一 */
+.pill.road {
+  text-align: left;
+  border-radius: 24px;
+  padding: 12px 18px;
+}
+.road b {
+  display: block;
+  font-size: 18px;
+}
+.road em {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: #fde68a;
+  font-size: 14px;
+  font-style: normal;
+}
 #toast {
   z-index: 20;
 }
@@ -1506,6 +1525,18 @@ body.title #fxBar {
   }
   .draw.open::before {
     opacity: 1;
+  }
+  #dlg:has(.road) > div {
+    width: min(760px, 92vw);
+    max-width: none;
+  }
+  #dlgIn:has(.road) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 14px;
+  }
+  #dlgIn:has(.road) > :not(.road) {
+    grid-column: 1 / -1;
   }
   #dlg:has(#deck) #dlgIn > .big {
     display: inline-block;

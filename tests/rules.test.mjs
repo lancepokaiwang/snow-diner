@@ -427,3 +427,20 @@ test('每種事件的名稱與說明都有英文', () => {
   const left = game()("CFG.lang = 'en'; Object.values(EV).flatMap((e) => [tr(e[1]), tr(e[2])]).filter((t) => /[\\u3400-\\u9fff]/.test(t))");
   assert.deepEqual(left, []);
 });
+
+test('選了一人廚房後，已排好的停電會換成別的事件', () => {
+  const [a, b, bag] = game()(`S.own.helper = S.own.waiter = true; S.run.calm = 2;
+    S.run.road = [{ ev: ['dark'], rw: 'card' }, { ev: ['fox'], rw: 'rare' }]; S.run.bag = ['seal'];
+    S.run.cards = ['solo']; fixRoad(); [S.run.road[0], S.run.road[1], S.run.bag]`);
+  assert.deepEqual(a, { ev: ['seal'], rw: 'card' });
+  assert.deepEqual(b, { ev: ['fox'], rw: 'rare' });
+  assert.ok(bag.includes('dark'));
+});
+
+test('花錢消災：沒有事件也沒有獎勵，事件放回袋子，不算平穩次數', () => {
+  assert.deepEqual(
+    game()(`S.run.road = [{ ev: ['fox'], rw: 'card' }, { ev: ['jam'], rw: 'rare' }]; S.run.bag = []; cancelRoad();
+      [S.run.next, S.run.nextRw, S.run.road, S.run.calm, S.run.bag.sort()]`),
+    [[], '', [], 0, ['fox', 'jam']],
+  );
+});

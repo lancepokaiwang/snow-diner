@@ -267,7 +267,8 @@ function openFx() {
               hurts(k) && evOn(k) ? '正在影響你' : evLive(k) ? '生效中' : '目前沒有影響',
             ),
           )
-          .join(''),
+          .join('') +
+        (R.rw ? line('on', '🎁', '事件獎勵', RWT[R.rw]) : ''),
     );
   const st = R.cards.map((id) => ({ c: CARD[id], q: cardState(CARD[id]) })),
     row = ({ c, q }) =>
