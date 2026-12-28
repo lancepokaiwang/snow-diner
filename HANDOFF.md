@@ -53,8 +53,10 @@ cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 | `src/js/09c-cloud-ui.js` | 同步視窗：開始同步、配對、解除、刪除 |
 | `src/js/10-shortcuts-settings.js` | 桌面快捷鍵、Esc、設定頁、開局選單 |
 | `src/js/11-run-flow.js` | 挑戰流程：開店、事件、達標、加碼、打烊、抽卡 |
+| `src/js/11b-tomorrow.js` | 明天二選一：抽事件 `drawEvents()`、產生選項 `makeRoad()`、獎勵 `grantReward()`、畫面 `showRoad()` |
 | `src/js/12-shop.js` | 升級商店 |
 | `src/js/13-game-loop.js` | `update(dt)`：移動、生產、販售、事件、員工 AI |
+| `src/js/13b-fox.js` | 雪狐的移動與偷湯 |
 | `src/js/14-hud.js` | 光線、狀態列、「目前效果」面板、標籤位置 |
 | `src/js/15-main.js` | `draw()`、鏡頭、畫質自動調整、主迴圈、啟動 |
 | `public/` | 網站圖示與社群分享圖，建置時複製到 `dist/`。重新產生用 `tools/make_images.py` |
@@ -80,6 +82,7 @@ cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 
 - `S`：目前這一局。`S.run` 是挑戰模式的資料，自由經營時為 `null`。
 - `S.run.phase`：`play` → `choice`（達標後選加碼或收下）→ `cards`（打烊抽卡）→ 隔天 `play`；結束為 `over`。
+- `S.run.road` 是明天的兩個選項 `{ev, rw}`，選定後清空；`nextRw`／`rw` 是明天／今天的事件獎勵（`card`、`rare`），加碼失敗會一起失去；`calm` 是難度 1 已選平穩的次數（上限 `CALMMAX`）。
 - `META`：跨局進度，包含難度、最佳紀錄、卡片圖鑑、成就、服裝。
 - `localStorage` 鍵值：
 
@@ -109,7 +112,7 @@ cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 - 相剋與相配由 `tagsOf()`、`CLASH`、`PAIR` 自動推得；發揮不了作用的卡由 `dead()` 排除。
 - 卡名和說明都要補英文翻譯。
 
-**新增事件**：`EV` 加定義 → `rollEvent()` 放進袋子 → `events()` 寫邏輯 → `hurts()` 判斷是否造成損失 → `emergency()` 支援花錢處理。
+**新增事件**：`EV` 加定義 （會自動進入袋子）→ 有出現條件就加 `EVOK`，不能同一天出現的組合加 `EVBAN` → `events()` 或 `unit()` 寫邏輯 → `hurts()` 判斷是否造成損失、`evLive()` 判斷是否生效中 → `inTrouble()` 與 `emergency()` 支援花錢處理 → `EVSFX` 加開店音效。事件在開店 6 秒後才生效（`evOn()`）。
 
 **新增成就**：`ACH` 加一筆，`k` 是統計名稱、`g` 是門檻；在事件發生處呼叫 `bump('統計名')` 或 `hi('統計名', 數值)`。
 
@@ -138,6 +141,7 @@ python3 tools/sim/run.py 20 'fast={lv:1,push:"one",smart:1,em:1,up:1}' 'slow={lv
 | `days:42` | 跑到無盡營業第幾天 |
 | `cards:["last"]` | 指定拿到的卡 |
 | `noEv:1` | 完全不處理事件 |
+| `road:"calm"`／`"event"` | 二選一時優先選平穩／一定選事件且不花錢取消；不寫代表隨機，有 `em` 且錢夠時會花錢取消 |
 
 輸出：`win` 勝場、`死` 每天失敗數、`r` 每日營收÷目標的中位數。
 
