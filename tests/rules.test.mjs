@@ -401,10 +401,10 @@ test('舊存檔袋子裡的 none 會被略過', () => {
 
 /* ---------- 新事件 ---------- */
 const evDay = (g, k, t = 80) => g(`S.run.ev = ['${k}']; S.run.t = ${t}; S.own.grill = true; recalc(); 1`);
-test('大豐收售價 7 折、停電售價 +30%', () => {
+test('大豐收售價 8 折、停電售價 +30%', () => {
   const g = game();
   evDay(g, 'haul');
-  assert.deepEqual(g('[unit(false), unit(true)]'), [7, 21]);
+  assert.deepEqual(g('[unit(false), unit(true)]'), [8, 24]);
   evDay(g, 'dark');
   assert.deepEqual(g('[unit(false), unit(true)]'), [13, 39]);
 });

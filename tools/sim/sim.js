@@ -3,7 +3,7 @@ const Z=g.pos,T2=dockZone,G=grillZone,K=steakZone;
 window.sim=(o)=>{META={lv:o.meta||4,best:0};S=freshRun(o.lv||1,o.kit||'std');resetWorld();startDay();closeAll();
  hero.position.set(-.5,0,2.8);let target=null,lz=0;const out=[];const plan=o.plan||o.smart?['saw2','bag','stove','grill','waiter','helper','server','clerk','angler','saw3']:['saw2','bag','stove','grill','waiter','helper'];
  const R=()=>S.run;
- const choose=()=>{const h=hero.position,c=S.carry,L=Math.max(5,Math.min(cap(),o.load||30));
+ const choose=()=>{const h=hero.position,c=S.carry,L=Math.max(5,Math.min(cap(),(o.load||30)*(haulDay()?1.5:1)));
   if(o.stand&&o.stand())return h;
   if(bossOn()&&kingZ>-5.5)return slam<1.3?{x:.8,z:-3.5}:bossZone;
   if(!o.noEv){if(brk)return brk.p;const q=seals.find(q=>q.on&&!q.flee&&q.g.position.z<6);if(q)return q.g.position;if(foxNear()&&fox.g.position.x<6)return fox.g.position;}
