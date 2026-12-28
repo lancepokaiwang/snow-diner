@@ -755,49 +755,87 @@ const MAXC = 280,
     im.castShadow = i < 2 || i === 3;
     im.frustumCulled = false;
     scene.add(im);
-    if (tint) {
-      const c = new THREE.Color(),
-        pal = ['#ef4444', '#0ea5e9', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'];
-      for (let k = 0; k < MAXC; k++) im.setColorAt(k, c.set(pal[(k * 7 + ((tint * k) % 5)) % 6]));
-    }
-    return { im, y };
+    return { im, y, tint };
   });
-const crowd = [];
+const crowd = [],
+  PAL = ['#ef4444', '#0ea5e9', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'].map((c) => new THREE.Color(c));
 let COLS = 18;
 for (let i = 0; i < MAXC; i++)
-  crowd.push({ x: 0, z: 0, ox: rnd(-0.08, 0.08), oz: rnd(-0.1, 0.1), p: rnd(0, 6), k: rnd(0.72, 0.92), j: 0 });
+  /* id 決定帽子顏色；x、z 是現在位置，tx、tz 是座位；s 是剛入場時由小變大的比例 */
+  crowd.push({
+    id: i,
+    x: 0,
+    z: 0,
+    tx: 0,
+    tz: 0,
+    ox: rnd(-0.08, 0.08),
+    oz: rnd(-0.1, 0.1),
+    p: rnd(0, 6),
+    k: rnd(0.72, 0.92),
+    j: 0,
+    s: 1,
+  });
+/* 指定第 i 個座位的位置，並把帽子顏色換成坐在這裡的人 */
+function seat(i) {
+  const c = crowd[i],
+    row = Math.floor(i / COLS);
+  c.tx = (COLS > 18 ? -9.8 : -5.2) + (i % COLS) * 0.62 + (row % 2) * 0.3 + c.ox;
+  c.tz = 8.4 + row * 0.56 + c.oz;
+  for (const q of parts)
+    if (q.tint) {
+      q.im.setColorAt(i, PAL[(c.id * 7 + ((q.tint * c.id) % 5)) % 6]);
+      q.im.instanceColor.needsUpdate = true;
+    }
+  return c;
+}
 function seatCrowd() {
   COLS = innerWidth / innerHeight > 1.15 ? 34 : 18;
   crowd.forEach((c, i) => {
-    const row = Math.floor(i / COLS),
-      x0 = COLS > 18 ? -9.8 : -5.2;
-    c.x = x0 + (i % COLS) * 0.62 + (row % 2) * 0.3 + c.ox;
-    c.z = 8.4 + row * 0.56 + c.oz;
+    seat(i);
+    c.x = c.tx;
+    c.z = c.tz;
   });
 }
 seatCrowd();
 addEventListener('resize', seatCrowd);
 const dummy = new THREE.Object3D();
-let advance = 0,
-  rowZ = 0; /* 前排吃飽離場，後排往前遞補 */
+let advance = 0, /* 還沒離場的已出餐人數 */
+  left = 0;
+/* 最前面一位吃飽離場，只有同一縱排往前遞補；他回到隊伍最後面，當成新客人 */
+function leave(n) {
+  let i = (left++ * 7) % COLS;
+  if (i >= n) return;
+  const c = crowd[i];
+  for (; i + COLS < n; i += COLS) {
+    crowd[i] = crowd[i + COLS];
+    seat(i);
+  }
+  crowd[i] = c;
+  seat(i);
+  c.x = c.tx;
+  c.z = c.tz;
+  c.s = c.j = 0;
+}
 function cheer() {
   const c = crowd[Math.floor(rnd(0, COLS * 2))];
   c.j = 1;
 }
 function drawCrowd(n, t) {
-  if (advance >= 1) {
-    advance = Math.min(1, advance - 1);
-    rowZ = 0.56;
-  }
-  rowZ = Math.max(0, rowZ - lastDt * 3);
+  for (let k = Math.min(advance, COLS); k > 0; k--) leave(n);
+  advance = 0;
   for (let i = 0; i < n; i++) {
     const c = crowd[i];
-    c.j = Math.max(0, c.j - 0.035);
+    c.j = Math.max(0, c.j - lastDt * 2.1);
+    c.s = Math.min(1, c.s + lastDt * 5);
+    const d = Math.hypot(c.tx - c.x, c.tz - c.z),
+      go = d ? Math.min(1, (lastDt * 3) / d) : 0;
+    c.x += (c.tx - c.x) * go;
+    c.z += (c.tz - c.z) * go;
     const hop = Math.abs(Math.sin(t * 3 + c.p)) * 0.08 + Math.sin(c.j * Math.PI) * 0.8;
     for (const q of parts) {
-      dummy.position.set(c.x, q.y * c.k + hop, c.z + rowZ);
+      dummy.position.set(c.x, q.y * c.k + hop, c.z);
       dummy.rotation.set(0, 0, Math.sin(t * 2 + c.p) * 0.06);
-      dummy.scale.setScalar(c.k);
+      dummy.scale.setScalar(c.k * c.s);
       dummy.updateMatrix();
       q.im.setMatrixAt(i, dummy.matrix);
     }
