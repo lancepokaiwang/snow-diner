@@ -303,7 +303,7 @@ function update(dt) {
       S.cash += u;
       earn(u);
       cheer();
-      advance += 1 / COLS;
+      advance++;
     }
     if (bulk > 1) {
       sfx('cheer');

@@ -80,13 +80,13 @@ addEventListener('resize', resize);
 resize();
 let last = performance.now(),
   paused = false;
-/* 跟不上 60fps 時自動降低解析度，避免操作延遲 */
+/* 跟不上螢幕更新率時自動降低解析度，避免操作延遲與一頓一頓的感覺 */
 let ratio = 1,
   tier = 0,
-  fN = 0,
-  fT = 0,
-  fAvg = 0,
-  noGain = 0;
+  gaps = [],
+  fPrev = null,
+  noGain = 0,
+  fTitle = null;
 const TIERS = [1, 0.8, 0.65, 0.65, 0.5];
 function applyGfx() {
   const base = Math.min(devicePixelRatio, 2),
@@ -94,23 +94,42 @@ function applyGfx() {
   ratio = CFG.gfx === 2 ? Math.min(1, base) : Math.min(base, cap) * (CFG.gfx ? 1 : TIERS[tier]);
   renderer.setPixelRatio(ratio);
   sun.castShadow = CFG.gfx !== 2 && (CFG.gfx === 1 || tier < 3);
-  fN = fT = 0;
+  gaps = [];
 }
 applyGfx();
 addEventListener('resize', applyGfx);
 function watchFps(raw) {
-  if (CFG.gfx || raw > 200 || document.hidden || noGain > 1) return;
-  fT += raw;
-  if (++fN < 70) return;
-  const avg = fT / fN;
-  fN = fT = 0;
-  if (fAvg) {
-    if (avg > fAvg * 0.93) noGain++;
-    else noGain = 0;
-    fAvg = 0;
+  if (CFG.gfx || raw > 200 || document.hidden) return;
+  /* 標題與遊戲中的負擔不同，切換後重新判斷 */
+  if (fTitle !== onTitle) {
+    fTitle = onTitle;
+    noGain = 0;
+    fPrev = null;
+    gaps = [];
   }
-  if (avg > 19 && tier < TIERS.length - 1 && noGain < 2) {
-    fAvg = avg;
+  if (noGain > 1) return;
+  gaps.push(raw);
+  const n = gaps.length,
+    sum = gaps.reduce((a, b) => a + b, 0);
+  if (n < 70 || sum < 1000) return;
+  /* base 接近螢幕的更新間隔；rough 是掉幀比例。高更新率螢幕的平均值再低，忽快忽慢也會覺得卡 */
+  const avg = sum / n,
+    base = gaps.sort((a, b) => a - b)[Math.floor(n * 0.1)],
+    rough = gaps.filter((v) => v > base * 1.5).length / n;
+  gaps = [];
+  if (fPrev) {
+    if (avg < fPrev.avg * 0.93 || rough < fPrev.rough * 0.6) noGain = 0;
+    else noGain++;
+    fPrev = null;
+    /* 連降兩級都沒改善，問題不在解析度，還原清晰度 */
+    if (noGain > 1) {
+      tier -= 2;
+      applyGfx();
+      return;
+    }
+  }
+  if ((avg > 19 && tier < TIERS.length - 1) || (rough > 0.15 && tier < 2)) {
+    fPrev = { avg, rough };
     tier++;
     applyGfx();
   }
