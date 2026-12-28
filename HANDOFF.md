@@ -39,7 +39,7 @@ cd server; npm test              # 同步伺服器，不開瀏覽器，1 秒內
 | 檔案 | 內容 |
 |---|---|
 | `src/index.html` | 頁面骨架、所有視窗的 HTML |
-| `src/style.css` | 樣式。桌面版在 `min-width:900px` 且 `min-height:540px` 的區塊 |
+| `src/style.css` | 樣式。桌面版在 `min-width:900px` 且 `min-height:540px` 的區塊。滑鼠游標是 `--cur-arrow`／`--cur-mitt`／`--cur-grip` 三個內嵌 SVG |
 | `src/js/01-settings.js` | 玩家設定 `CFG` |
 | `src/js/02-i18n.js` | 英文翻譯表 `LANG` 與翻譯函式 `tr()` |
 | `src/js/03-engine.js` | 渲染器、燈光、材質、幾何工具、網格合併 `bake()` |
